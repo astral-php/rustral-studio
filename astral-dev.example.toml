@@ -18,6 +18,9 @@ port = 3306
 smtp = 1025
 http = 8025
 
+[adminer]
+port = 8090
+
 [redis]
 enabled   = true
 bind      = "127.0.0.1"

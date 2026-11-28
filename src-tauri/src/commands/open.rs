@@ -39,6 +39,32 @@ fn open_dir(path: &std::path::Path) -> Result<(), AppError> {
     Command::new("explorer.exe").arg(p).spawn().map(|_| ()).map_err(|e| AppError::Io(format!("explorer.exe : {e}")))
 }
 
+/// Ouvre Adminer sur la base du projet (ADR-021) : cible calculée d'après le `.env` du projet, service démarré à la
+/// demande, jeton à usage unique ; aucune adresse, chemin ni identifiant ne vient de l'interface.
+#[tauri::command]
+pub(crate) async fn open_adminer(ctx: State<'_, Arc<Ctx>>, sup: Sup<'_>, project: String) -> Result<(), AppError> {
+    let c = ctx.inner().clone();
+    let s = sup.inner().clone();
+    blocking(move || {
+        if !c.paths.standalone {
+            return Err(AppError::NotStartable("Adminer n'est disponible qu'en mode autonome".into()));
+        }
+        let dir = projects::project_dir(&c.paths.www, &project)?;
+        let env = std::fs::read_to_string(dir.join(".env")).map_err(|_| AppError::NotStartable("ce projet n'a pas de fichier .env".into()))?;
+        let target = crate::adminer::target_from_env(&dir, &env)?;
+        let state = |id: &str| s.statuses().into_iter().any(|x| x.id == id && x.state == "running");
+        if matches!(target, crate::adminer::Target::Mysql { .. }) && !state("mysql") {
+            return Err(AppError::NotStartable("MySQL n'est pas démarré : démarrez-le d'abord (tableau de bord)".into()));
+        }
+        if !state("adminer") {
+            s.start("adminer")?;
+        }
+        let token = crate::adminer::write_token(&c.paths, &target)?;
+        open_url(&crate::adminer::open_url(c.cfg.adminer.port, &token))
+    })
+    .await
+}
+
 /// Ouvre l'interface de Mailpit (navigateur par défaut, ou fenêtre intégrée si `[ui] mailpit_window`).
 #[tauri::command]
 pub(crate) async fn open_mailpit(app: tauri::AppHandle, ctx: State<'_, Arc<Ctx>>, sup: Sup<'_>) -> Result<(), AppError> {

@@ -32,6 +32,7 @@ pub struct Config {
     pub web: WebCfg,
     pub mysql: MysqlCfg,
     pub mailpit: MailpitCfg,
+    pub adminer: AdminerCfg,
     pub redis: RedisCfg,
     pub ui: UiCfg,
     pub ssl: SslCfg,
@@ -117,6 +118,13 @@ pub struct MailpitCfg {
     pub http: u16,
 }
 
+/// Adminer (ADR-021) : service `php -S` sur la boucle locale, démarré à la demande.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct AdminerCfg {
+    pub port: u16,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct RedisCfg {
@@ -140,6 +148,7 @@ impl Default for Config {
             web: WebCfg::default(),
             mysql: MysqlCfg::default(),
             mailpit: MailpitCfg::default(),
+            adminer: AdminerCfg::default(),
             redis: RedisCfg::default(),
             ui: UiCfg::default(),
             ssl: SslCfg::default(),
@@ -169,6 +178,11 @@ impl Default for MysqlCfg {
 impl Default for MailpitCfg {
     fn default() -> Self {
         Self { smtp: 1025, http: 8025 }
+    }
+}
+impl Default for AdminerCfg {
+    fn default() -> Self {
+        Self { port: 8090 }
     }
 }
 impl Default for RedisCfg {
@@ -233,6 +247,7 @@ impl Config {
         c.redis.port = pick(6379, 6380);
         c.mailpit.http = pick(8025, 8026);
         c.mailpit.smtp = pick(1025, 1026);
+        c.adminer.port = pick(8090, 8091);
         c.redis.password = "generated".into();
         c
     }
@@ -299,10 +314,10 @@ impl Config {
 
     pub fn to_toml(&self) -> String {
         format!(
-            "# Rustral Studio — configuration (mode autonome, ADR-011)\n# Aucun secret ici : le mot de passe Redis est généré dans data/secrets.\nmode = \"{mode}\"\n\n[paths]\nroot = \"{root}\"\nwww  = \"{www}\"\ndata = \"{data}\"\n\n[web]\nserver = \"{srv}\"\nmode = \"{wmode}\"\nport = {wp}\ntld = \"{tld}\"\n\n[php]\nversion = \"{php}\"\n\n[mysql]\nport = {my}\n\n[mailpit]\nsmtp = {ms}\nhttp = {mh}\n\n[redis]\nenabled = {re}\nbind = \"{rb}\"\nport = {rp}\nmaxmemory = \"{rm}\"\npolicy = \"{pol}\"\npersist = {per}\npassword = \"{pw}\"\n\n[ui]\nclose_to_tray = {ct}\nstart_minimized = {sm}\nautostart_services = {au}\n",
+            "# Rustral Studio — configuration (mode autonome, ADR-011)\n# Aucun secret ici : le mot de passe Redis est généré dans data/secrets.\nmode = \"{mode}\"\n\n[paths]\nroot = \"{root}\"\nwww  = \"{www}\"\ndata = \"{data}\"\n\n[web]\nserver = \"{srv}\"\nmode = \"{wmode}\"\nport = {wp}\ntld = \"{tld}\"\n\n[php]\nversion = \"{php}\"\n\n[mysql]\nport = {my}\n\n[mailpit]\nsmtp = {ms}\nhttp = {mh}\n\n[adminer]\nport = {adp}\n\n[redis]\nenabled = {re}\nbind = \"{rb}\"\nport = {rp}\nmaxmemory = \"{rm}\"\npolicy = \"{pol}\"\npersist = {per}\npassword = \"{pw}\"\n\n[ui]\nclose_to_tray = {ct}\nstart_minimized = {sm}\nautostart_services = {au}\n",
             mode = self.mode, root = self.paths.root, www = self.paths.www, data = self.paths.data,
             srv = self.web.server, wmode = self.web.mode, wp = self.web.port, tld = self.web.tld, php = self.php.version,
-            my = self.mysql.port, ms = self.mailpit.smtp, mh = self.mailpit.http,
+            my = self.mysql.port, ms = self.mailpit.smtp, mh = self.mailpit.http, adp = self.adminer.port,
             re = self.redis.enabled, rb = self.redis.bind, rp = self.redis.port, rm = self.redis.maxmemory,
             pol = self.redis.policy, per = self.redis.persist, pw = self.redis.password,
             ct = self.ui.close_to_tray, sm = self.ui.start_minimized, au = self.ui.autostart_services,
@@ -340,6 +355,18 @@ impl Config {
         }
         if self.web.mode != "apache" && (self.web.caddy_admin_port < 1024 || [self.web.port, self.ssl_port(), self.mysql.port, self.redis.port, self.mailpit.http, self.mailpit.smtp].contains(&self.web.caddy_admin_port)) {
             return bad("web.caddy_admin_port : port d'administration de Caddy invalide (≥ 1024 et différent des autres ports)".into());
+        }
+        {
+            let mut taken = vec![self.web.port, self.ssl_port(), self.mysql.port, self.redis.port, self.mailpit.http, self.mailpit.smtp];
+            if self.web.mode != "apache" {
+                taken.push(self.web.caddy_admin_port);
+            }
+            if self.web.mode == "caddy+apache" {
+                taken.push(self.web.apache_port);
+            }
+            if self.adminer.port < 1024 || taken.contains(&self.adminer.port) {
+                return bad("adminer.port : port d'Adminer invalide (≥ 1024 et différent des autres ports)".into());
+            }
         }
         for (name, port) in [
             ("web.port", self.web.port),
@@ -387,6 +414,23 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adminer_port_defaults_is_validated_and_written() {
+        let c = Config::standalone("C:/rustral-studio", false, |_| false);
+        assert_eq!(c.adminer.port, 8090);
+        assert!(c.to_toml().contains("[adminer]\nport = 8090"));
+        assert!(Config::parse(&c.to_toml()).is_ok());
+        let mut bad = c.clone();
+        bad.adminer.port = bad.mysql.port;
+        assert!(bad.validate().is_err(), "port déjà pris par MySQL");
+        bad.adminer.port = 80;
+        assert!(bad.validate().is_err(), "port privilégié refusé");
+        // fichier sans section [adminer] (installation existante) : valeur par défaut
+        assert_eq!(Config::parse("mode = \"standalone\"\n").unwrap().adminer.port, 8090);
+        // repli quand 8090 est occupé
+        assert_eq!(Config::standalone("C:/x", false, |p| p == 8090).adminer.port, 8091);
+    }
 
     #[test]
     fn config_search_prefers_the_new_name_and_reuses_an_existing_astral_dev_install() {

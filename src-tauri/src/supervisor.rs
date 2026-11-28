@@ -113,7 +113,9 @@ impl Supervisor {
         if web.is_empty() {
             web.push("apache");
         }
-        let order = start_order(&web, &workers);
+        let mut order = start_order(&web, &workers);
+        // à la demande : présent dans l'ordre (arrêt, état) mais jamais démarré par `start_all`
+        order.extend(specs.iter().filter(|s| s.role == ServiceRole::OnDemand).map(|s| s.id));
         Self {
             specs, logs, order, wanted: None, desired: Mutex::new(HashSet::new()),
             inner: Mutex::new(Inner::default()), own_root: None, owners: Mutex::new(HashMap::new()), extra_owners: Mutex::new(HashMap::new()),
@@ -252,7 +254,7 @@ impl Supervisor {
     /// Arrête un processus orphelin d'astral-dev : arrêt gracieux (Redis/MySQL) puis fin d'arbre.
     fn stop_orphan(&self, spec: &ServiceSpec, pid: u32) {
         match &spec.stop {
-            Stop::Kill => {}
+            Stop::Kill | Stop::KillAndClean(_) => {}
             Stop::Redis { port, save, password } => probe::redis_shutdown(*port, *save, password.as_deref()),
             Stop::MysqlAdmin { exe, port } => {
                 if exe.is_file() {
@@ -275,6 +277,9 @@ impl Supervisor {
                 hide(&mut c).args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null());
                 let _ = c.status();
             }
+        }
+        if let Stop::KillAndClean(f) = &spec.stop {
+            f();
         }
     }
 
@@ -533,7 +538,7 @@ impl Supervisor {
         self.lock().transient.insert(spec.id, "stopping");
 
         match &spec.stop {
-            Stop::Kill => {}
+            Stop::Kill | Stop::KillAndClean(_) => {}
             Stop::Redis { port, save, password } => probe::redis_shutdown(*port, *save, password.as_deref()),
             Stop::MysqlAdmin { exe, port } => {
                 if exe.is_file() {
@@ -547,7 +552,7 @@ impl Supervisor {
             }
         }
         // Les services « Kill » n'ont pas d'arrêt gracieux : on passe directement à la fin d'arbre.
-        if !matches!(spec.stop, Stop::Kill) {
+        if !matches!(spec.stop, Stop::Kill | Stop::KillAndClean(_)) {
             let deadline = Instant::now() + STOP_GRACE;
             while Instant::now() < deadline {
                 let gone = {
@@ -564,6 +569,9 @@ impl Supervisor {
             }
         }
         self.kill(spec.id); // no-op si déjà terminé (taskkill échoue silencieusement)
+        if let Stop::KillAndClean(f) = &spec.stop {
+            f();
+        }
         let mut g = self.lock();
         g.transient.remove(spec.id);
         g.errors.remove(spec.id);
@@ -582,7 +590,7 @@ impl Supervisor {
         let wanted = self.wanted_now();
         for id in self.order.iter().copied() {
             let Ok(spec) = self.spec(id) else { continue };
-            if !spec.enabled || !self.is_wanted(spec, &wanted) {
+            if !spec.enabled || spec.role == ServiceRole::OnDemand || !self.is_wanted(spec, &wanted) {
                 continue;
             }
             let external = spec.port.map(probe::port_open).unwrap_or(false) && !self.lock().children.contains_key(id);
@@ -636,6 +644,19 @@ mod tests {
     use crate::config::Config;
     use crate::paths::AppPaths;
     use crate::services;
+
+    #[test]
+    fn on_demand_service_is_known_and_stoppable_but_never_started_by_start_all() {
+        let root = std::env::temp_dir().join(format!("rs-ondemand-{}", std::process::id()));
+        let cfg = Config::standalone(&root.to_string_lossy().replace('\\', "/"), false, |_| false);
+        let paths = AppPaths::from_config(&cfg);
+        let sup = Supervisor::new(services::build(&cfg, &paths), paths.logs());
+        assert!(sup.order.contains(&"adminer"), "présent dans l'ordre (état, arrêt) : {:?}", sup.order);
+        assert_eq!(sup.order.last(), Some(&"adminer"), "arrêté en premier par `stop_all` (ordre inverse)");
+        assert!(sup.start_all().iter().all(|r| r.id != "adminer"), "« Tout démarrer » ne lance pas Adminer");
+        assert!(sup.statuses().iter().any(|s| s.id == "adminer"), "visible dans la liste des services");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn sup_with(cfg: &Config, tag: &str) -> Supervisor {
         let mut cfg = cfg.clone();

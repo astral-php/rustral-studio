@@ -169,6 +169,11 @@ Exemples (écriture : activer le mode avancé) :
       <p class="muted" id="fiche-sub"></p>
       <section class="fiche-sec"><h4>Configuration technique</h4><div class="fiche-line" id="fiche-config"></div></section>
       <section class="fiche-sec"><h4>Options</h4><div class="fiche-line" id="fiche-options"></div></section>
+      <section class="fiche-sec" id="fiche-db" hidden>
+        <h4>Base de données</h4>
+        <div class="fiche-line" id="fiche-db-info"></div>
+        <div class="fiche-line" id="fiche-db-actions"></div>
+      </section>
       <section class="fiche-sec" id="fiche-console" hidden>
         <h4>Console</h4>
         <div class="fiche-quick" id="fiche-quick"></div>
@@ -182,6 +187,12 @@ Exemples (écriture : activer le mode avancé) :
       </section>
       <section class="fiche-sec"><h4>Dossier</h4><div class="fiche-line"><button class="btn small" id="fiche-folder">Ouvrir le dossier</button><button class="btn small" id="fiche-www">Ouvrir www</button></div></section>
       <footer class="fiche-foot" id="fiche-foot"></footer>
+    </dialog>
+    <dialog id="dropdb" aria-labelledby="dd-title">
+      <header><strong id="dd-title">Supprimer la base MySQL</strong></header>
+      <p class="muted" id="dd-text"></p>
+      <input id="dd-name" autocomplete="off" aria-label="Nom de la base à supprimer">
+      <div class="row"><button class="btn small" id="dd-cancel">Annuler</button><button class="btn small danger" id="dd-ok">Supprimer la base</button></div>
     </dialog>
     <dialog id="cache">
       <header><strong id="cache-title"></strong><button class="btn small" id="cache-close">Fermer</button></header>

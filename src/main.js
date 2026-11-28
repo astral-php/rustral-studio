@@ -18,12 +18,39 @@ const el = (tag, cls, text) => {
   return e;
 };
 
-function toast(msg, bad = true) {
+// Messages : « info » (bleu), « success » (vert), « warning » (orange), « danger » (rouge).
+// Second argument : true / absent = erreur (une action impossible « NotStartable » est un avertissement), false = succès,
+// ou directement le type. Un clic ferme le message ; avertissements et erreurs restent plus longtemps.
+const TOAST_ICON = { info: "ℹ", success: "✓", warning: "⚠", danger: "✕" };
+function toast(msg, kind = true) {
   const t = document.getElementById("toast");
-  t.textContent = typeof msg === "string" ? msg : (msg?.message ?? JSON.stringify(msg));
-  t.className = "toast show" + (bad ? " bad" : "");
+  const text = typeof msg === "string" ? msg : (msg?.message ?? JSON.stringify(msg));
+  let k = kind;
+  if (k === true) k = msg && typeof msg === "object" && msg.code === "NotStartable" ? "warning" : "danger";
+  else if (k === false) k = "success";
+  const icon = el("span", "toast-icon", TOAST_ICON[k] ?? "ℹ");
+  icon.setAttribute("aria-hidden", "true");
+  const long = k === "danger" || k === "warning";
+  // Une fenêtre modale ouverte (fiche projet, suppression de base…) grise l'application : le message s'affiche dedans.
+  const dlg = [...document.querySelectorAll("dialog[open]")].pop();
+  if (dlg) {
+    t.className = "toast";
+    let f = dlg.querySelector(":scope > .dlg-flash");
+    if (!f) { f = el("div", "dlg-flash"); dlg.append(f); }
+    f.className = `dlg-flash ${k}`;
+    f.setAttribute("role", long ? "alert" : "status");
+    f.replaceChildren(icon, el("span", "toast-text", text));
+    f.onclick = () => f.remove();
+    clearTimeout(f._timer);
+    f._timer = setTimeout(() => f.remove(), long ? 12000 : 6000);
+    return;
+  }
+  t.replaceChildren(icon, el("span", "toast-text", text));
+  t.className = `toast show ${k}`;
+  t.setAttribute("role", long ? "alert" : "status");
+  t.onclick = () => { t.className = "toast"; };
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.className = "toast"), 6000);
+  toast.timer = setTimeout(() => (t.className = "toast"), long ? 12000 : 6000);
 }
 
 async function act(cmd, id) {
@@ -79,8 +106,9 @@ function render(list) {
     // Port tenu par un autre programme : pas « En cours » (ce n'est pas notre service) mais « Port occupé » en orange.
     h.append(el("span", "dot " + (s.conflict ? "warn" : s.state)));
     const meta = el("div", "meta", s.meta);
-    const label = STATE_LABEL[s.state] ?? s.state;
+    const label = s.runtime && s.state === "running" ? "Disponible" : (STATE_LABEL[s.state] ?? s.state);
     const st = el("div", "state " + (s.conflict ? "warn" : s.state), s.conflict ? "Port occupé" : s.orphan ? `${label} (session précédente)` : s.external ? `${label} (externe)` : label);
+    if (s.runtime && s.state === "running") st.title = "PHP n'a pas de processus propre : ce sont les workers php-cgi (ci-dessous) qui tournent, et « Tout arrêter » les arrête";
     card.append(h, meta, st);
     if (s.id === "php" && workers.length) {
       const by = {};
@@ -158,7 +186,7 @@ async function fixPorts(id) {
     if (confirm(`Ports modifiés (${txt}).
 
 Redémarrer Rustral Studio maintenant pour les appliquer ?`)) await invoke("restart_app");
-    else toast(`Ports enregistrés (${txt}) — redémarrez Rustral Studio pour les appliquer.`, false);
+    else toast(`Ports enregistrés (${txt}) — redémarrez Rustral Studio pour les appliquer.`, "info");
   } catch (e) { toast(e); }
 }
 

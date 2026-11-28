@@ -131,7 +131,7 @@ async function save(e) {
   };
   try {
     await invoke("settings_save", { input });
-    toast("Réglages enregistrés. Redémarrez Rustral Studio pour les appliquer.", false);
+    toast("Réglages enregistrés. Redémarrez Rustral Studio pour les appliquer.", "info");
     $("settings-restart").hidden = false;
   } catch (err) { toast(err); }
 }

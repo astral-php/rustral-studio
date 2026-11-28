@@ -15,6 +15,8 @@ let data = null;
 let queue = [];
 let running = null; // { id, version }
 let installedSomething = false;
+// Adminer et son thème sont lus au lancement du service : aucun redémarrage de l'application n'est nécessaire.
+const NO_RESTART = ["adminer", "adminer-theme"];
 let restartWhenDone = false;
 let log = null; // fonction facultative (bandeau de première installation)
 
@@ -189,7 +191,7 @@ function progress(p) {
 
 function done(p) {
   if (p.ok) {
-    installedSomething = true;
+    if (!NO_RESTART.includes(p.id)) installedSomething = true;
     say(`✓ ${p.note}`);
   } else {
     say(`✗ ${p.id} ${p.version} : ${p.error}`);

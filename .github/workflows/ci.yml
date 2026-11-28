@@ -26,7 +26,8 @@ jobs:
         working-directory: src-tauri
         run: cargo test --lib
       - name: Installeur NSIS (non signé)
-        run: npx tauri build
+        # sans clé de signature (jamais dans le dépôt) : pas d'artefacts de mise à jour
+        run: npx tauri build --config src-tauri/tauri.ci.conf.json
       - uses: actions/upload-artifact@v4
         with:
           name: installeur-nsis

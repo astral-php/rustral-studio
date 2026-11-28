@@ -10,6 +10,8 @@ const el = (tag, cls, text) => {
   return e;
 };
 
+import { installRecommended } from "./components.js";
+
 const COMMANDS = ["list", "migrate", "migrate:status", "migrate:rollback", "cache:clear", "make:module", "help"];
 let toast = (m) => console.error(m);
 let currentJob = null;
@@ -42,7 +44,7 @@ export function initProjects(toastFn) {
   for (const id of ["job-cmd", "fiche-cmd"]) $(id).replaceChildren(...COMMANDS.map((c) => { const o = el("option", null, c); o.value = c; return o; }));
   // F-016 : un nouveau dossier apparaît sous www/
   T().event.listen("www-new-project", (e) => {
-    toast(`Nouveau dossier détecté : ${e.payload}`, false);
+    toast(`Nouveau dossier détecté : ${e.payload}`, "info");
     if (!$("view-projects").hidden) load();
   });
   T().event.listen("console-line", (e) => {
@@ -58,6 +60,7 @@ export function initProjects(toastFn) {
     cu("run").disabled = false;
     currentJob = null;
     if (onJobDone) onJobDone(e.payload.code);
+    if (ficheName && $("fiche").open) load(); // la section « Base de données » reflète le nouvel état (fichier créé…)
   });
 }
 
@@ -223,6 +226,120 @@ function renderFiche() {
     foot.append(x);
   }
   foot.hidden = !foot.childElementCount;
+  renderDb(p);
+}
+
+// ---------- Phase 7 : section « Base de données » de la fiche (ADR-021) ----------
+const fmtSize = (n) => (n < 1024 ? `${n} o` : n < 1048576 ? `${Math.round(n / 1024)} Ko` : `${(n / 1048576).toFixed(1)} Mo`);
+const dbNameOf = (project) => project.toLowerCase().replace(/-/g, "_");
+
+async function renderDb(p) {
+  const sec = $("fiche-db");
+  const name = p.name;
+  if (!p.astral) { sec.hidden = true; return; }
+  let s;
+  try { s = await invoke("project_db_status", { project: name }); } catch (e) { sec.hidden = true; return; }
+  if (ficheName !== name) return; // la fiche a changé pendant l'attente
+  if (s.kind === "none") { sec.hidden = true; return; }
+  sec.hidden = false;
+  const info = $("fiche-db-info"), acts = $("fiche-db-actions");
+  info.replaceChildren();
+  acts.replaceChildren();
+  const field = (label, ...nodes) => { const f = el("div", "fiche-field"); f.append(el("span", null, label), ...nodes); return f; };
+  const btn = (label, title, fn, cls = "btn small") => {
+    const b = el("button", cls, label);
+    if (title) b.title = title;
+    b.addEventListener("click", async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e); } if (ficheName === name) renderDb(p); });
+    acts.append(b);
+    return b;
+  };
+  // message statique à côté des boutons : info (bleu), warning (orange), danger (rouge)
+  const flash = (kind, text) => { const f = el("span", "flash " + kind, (kind === "warning" ? "⚠ " : kind === "danger" ? "✕ " : "ℹ ") + text); f.setAttribute("role", kind === "info" ? "status" : "alert"); acts.append(f); };
+  const adminerBtn = () => {
+    if (!s.adminer_installed) {
+      btn("Installer Adminer", "Télécharge Adminer et son thème (somme SHA-256 vérifiée) depuis la page Composants", async () => {
+        $("fiche").close();
+        document.querySelector('#nav a[data-view="components"]')?.click();
+        await installRecommended(false, ["adminer", "adminer-theme"]);
+      }, "btn small primary");
+      return;
+    }
+    btn("Ouvrir Adminer", "Ouvre Adminer sur la base de ce projet (connexion automatique, sans mot de passe à saisir)", async () => {
+      await invoke("open_adminer", { project: name });
+    }, "btn small primary");
+  };
+  const migrate = (title) => btn("Lancer migrate", title, async () => quickCommand("migrate"));
+  const db = dbNameOf(name);
+
+  if (s.kind === "sqlite") {
+    info.append(field("Type", el("span", "mono", "SQLite")), field("Fichier", el("span", "mono", s.name || "—")),
+      field("Taille", el("span", "mono", s.exists ? fmtSize(s.size ?? 0) : "—")));
+    if (s.exists) adminerBtn();
+    else migrate("Crée les tables (et le fichier SQLite) avec la console Astral");
+    if (s.mysql_db_exists) {
+      // la base MySQL du projet existe encore : retour possible, ou suppression définitive
+      btn("Revenir à MySQL", `Remet le .env sur la base MySQL « ${db} » (nouveau mot de passe)`, async () => {
+        if (!confirm(`Revenir à MySQL pour « ${name} » ?\n\nLe .env est modifié (DB_DRIVER=mysql, base « ${db} », nouveau mot de passe aléatoire). Les données de la base sont conservées.`)) return;
+        const r = await invoke("create_mysql_db", { project: name });
+        toast(`MySQL rétabli : base « ${r.db} ».`, "success");
+        load();
+      });
+      btn("Supprimer la base MySQL", `Supprime définitivement la base « ${db} » et son utilisateur`, async () => openDropDb(name, db), "btn small danger");
+    } else {
+      const b = btn("Créer une base MySQL…", "Crée une base et un utilisateur MySQL portant le nom du projet, puis met à jour le .env", async () => {
+        if (!confirm(`Créer une base MySQL pour « ${name} » ?\n\n• base et utilisateur : ${db} (droits limités à cette base)\n• mot de passe aléatoire, écrit uniquement dans le .env du projet\n• le .env d'origine est sauvegardé (.env.astral-dev.bak)\n• le fichier SQLite n'est ni supprimé ni migré : lancez « migrate » ensuite`)) return;
+        const r = await invoke("create_mysql_db", { project: name });
+        toast(`Base « ${r.db} » créée, .env mis à jour. Lancez « migrate » pour créer les tables.`, "success");
+        load();
+      });
+      if (!s.can_create_mysql) {
+        b.disabled = true;
+        b.title = "Le nom du projet ne peut pas servir de nom de base MySQL";
+        flash("danger", "Nom de projet inutilisable comme nom de base MySQL (32 caractères maximum, nom non réservé).");
+      } else if (!s.mysql_up) {
+        b.disabled = true;
+        flash("warning", "MySQL n'est pas démarré : démarrez-le pour créer une base.");
+      }
+    }
+  } else if (s.kind === "mysql") {
+    info.append(field("Type", el("span", "mono", "MySQL")), field("Base", el("span", "mono", s.name || "—")), field("Utilisateur", el("span", "mono", s.user ?? "—")));
+    if (!s.mysql_up) {
+      btn("Démarrer MySQL", null, async () => { await invoke("start_service", { id: "mysql" }); });
+      flash("warning", "MySQL n'est pas démarré.");
+    } else {
+      adminerBtn();
+      migrate("Crée les tables avec la console Astral");
+    }
+    btn("Revenir à SQLite", "Remet DB_DRIVER=sqlite dans le .env ; la base MySQL et son utilisateur sont conservés", async () => {
+      if (!confirm(`Revenir à SQLite pour « ${name} » ?\n\nLe .env est modifié (DB_DRIVER, DB_DATABASE). La base MySQL « ${s.name} » et son utilisateur sont conservés : vous pourrez y revenir ou la supprimer.`)) return;
+      const f = await invoke("use_sqlite", { project: name });
+      toast(`SQLite rétabli : ${f}`, "success");
+      load();
+    });
+  } else {
+    info.append(field("Type", el("span", "mono", s.driver || "—")));
+    flash("info", "Ce pilote de base n'est pas pris en charge ici (SQLite ou MySQL).");
+  }
+}
+
+// Suppression définitive : le nom de la base doit être retapé.
+function openDropDb(project, db) {
+  const d = $("dropdb");
+  $("dd-title").textContent = `Supprimer la base « ${db} »`;
+  $("dd-text").textContent = `Supprime DÉFINITIVEMENT la base MySQL « ${db} » avec toutes ses données, ainsi que son utilisateur. Le projet reste sur SQLite et son fichier n'est pas touché. Pour confirmer, retapez le nom de la base :`;
+  $("dd-name").value = "";
+  $("dd-cancel").onclick = () => d.close();
+  $("dd-ok").onclick = async () => {
+    if ($("dd-name").value.trim() !== db) return toast(`Retapez exactement « ${db} » pour confirmer.`, "warning");
+    d.close();
+    try {
+      await invoke("drop_mysql_db", { project, confirm: db });
+      toast(`Base « ${db} » supprimée.`, "success");
+    } catch (e) { toast(e); }
+    if (ficheName === project) renderFiche();
+  };
+  d.showModal();
+  $("dd-name").focus();
 }
 
 // Version de PHP du projet : sélecteur pour un site exposé (mode autonome), texte sinon.
@@ -393,7 +510,7 @@ async function enableHttps(name) {
     const warn = r.ca_trusted ? "" : " (autorité mkcert non approuvée : voir la page Composants)";
     if (r.app_restart_needed) {
       if (confirm(`HTTPS prêt pour « ${name} » : ${r.url}${warn}\n\nUn redémarrage de Rustral Studio est nécessaire pour ouvrir le port HTTPS. Redémarrer maintenant ?`)) await invoke("restart_app");
-      else toast(`HTTPS configuré : ${r.url} — redémarrez Rustral Studio pour l'activer${warn}`, false);
+      else toast(`HTTPS configuré : ${r.url} — redémarrez Rustral Studio pour l'activer${warn}`, "warning");
     } else {
       toast(`HTTPS : ${r.url}${warn}${await restartApache()}`, false);
     }

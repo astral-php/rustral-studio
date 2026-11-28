@@ -1,6 +1,7 @@
 //! Commandes Tauri, regroupées par domaine. L'état partagé (`Ctx`) et les utilitaires communs sont ici.
 pub(crate) mod cache;
 pub(crate) mod components;
+pub(crate) mod db;
 pub(crate) mod https;
 pub(crate) mod logs;
 pub(crate) mod open;

@@ -1,3 +1,4 @@
+mod adminer;
 mod catalog;
 mod components;
 mod config;
@@ -17,6 +18,7 @@ mod vhosts;
 mod watcher;
 mod paths;
 mod probe;
+mod project_db;
 mod secrets;
 mod sites;
 mod redis_client;
@@ -177,6 +179,11 @@ pub fn run() {
             commands::projects::set_project_backend,
             commands::projects::create_blank_project,
             commands::open::open_mailpit,
+            commands::open::open_adminer,
+            commands::db::project_db_status,
+            commands::db::create_mysql_db,
+            commands::db::use_sqlite,
+            commands::db::drop_mysql_db,
             commands::open::open_site,
             commands::open::open_folder,
             commands::projects::expose_project,

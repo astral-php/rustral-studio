@@ -218,7 +218,7 @@ pub(crate) fn create_project(app: tauri::AppHandle, ctx: State<'_, Arc<Ctx>>, na
     let package = projects::template_package(&template).ok_or_else(|| AppError::Config(format!("modèle inconnu : {template}")))?;
     let target = ctx.paths.www.join(&name);
     if target.exists() {
-        return Err(AppError::Config(format!("PROJECT_EXISTS : {name} existe déjà")));
+        return Err(AppError::NotStartable(format!("le projet « {name} » existe déjà dans www/ : choisissez un autre nom")));
     }
     let php = ctx.paths.php_exe().ok_or_else(|| AppError::BinaryNotFound("php.exe".into()))?;
     let phar = ctx.paths.composer_phar();
@@ -248,7 +248,7 @@ pub(crate) async fn create_blank_project(ctx: State<'_, Arc<Ctx>>, name: String)
         }
         let target = c.paths.www.join(&name);
         if target.exists() {
-            return Err(AppError::Config(format!("PROJECT_EXISTS : {name} existe déjà")));
+            return Err(AppError::NotStartable(format!("le projet « {name} » existe déjà dans www/ : choisissez un autre nom")));
         }
         let public = target.join("public");
         std::fs::create_dir_all(&public)?;

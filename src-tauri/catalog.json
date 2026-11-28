@@ -329,6 +329,48 @@
           "single_file": "mkcert.exe"
         }
       ]
+    },
+    {
+      "id": "adminer",
+      "name": "Adminer (gestion des bases de données)",
+      "required": false,
+      "allowed_hosts": [
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+      ],
+      "versions": [
+        {
+          "version": "6.3.1",
+          "url": "https://github.com/vrana/adminer/releases/download/v6.3.1/adminer-6.3.1.php",
+          "sha256": {
+            "pinned": "a9aed04e4e68c4e46283804a69ee70cad4fbf23203b46470b760868b2fd9bd76"
+          },
+          "size": 586294,
+          "extract_to": "bin/adminer",
+          "single_file": "adminer.php"
+        }
+      ]
+    },
+    {
+      "id": "adminer-theme",
+      "name": "Adminer : thème rmsoft",
+      "required": false,
+      "allowed_hosts": [
+        "raw.githubusercontent.com"
+      ],
+      "versions": [
+        {
+          "version": "6.3.1",
+          "url": "https://raw.githubusercontent.com/vrana/adminer/v6.3.1/designs/rmsoft/adminer.css",
+          "sha256": {
+            "pinned": "41bf66356ac7fb938aa25cb2b3d35c58d9f8d02ecf7cde5bd482d815488a4a51"
+          },
+          "size": 69326,
+          "extract_to": "bin/adminer",
+          "single_file": "adminer.css"
+        }
+      ]
     }
   ]
 }

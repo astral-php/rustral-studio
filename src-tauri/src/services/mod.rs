@@ -29,6 +29,8 @@ pub enum ServiceRole {
     Backend,
     /// Worker php-cgi d'une série de PHP (ADR-017) : plusieurs par série, masqués de la grille des services.
     PhpWorker,
+    /// Service lancé à la demande par une action de l'utilisateur (Adminer) : jamais par « Tout démarrer ».
+    OnDemand,
     None,
 }
 
@@ -53,8 +55,13 @@ pub struct InitStep {
     pub marker: PathBuf,
 }
 
+/// Nettoyage exécuté après l'arrêt d'un service (ex. supprimer les sessions d'Adminer).
+pub type Cleanup = std::sync::Arc<dyn Fn() + Send + Sync>;
+
 pub enum Stop {
     Kill,
+    /// Comme `Kill`, puis exécute le nettoyage.
+    KillAndClean(Cleanup),
     Redis { port: u16, save: bool, password: Option<String> },
     MysqlAdmin { exe: PathBuf, port: u16 },
 }
@@ -222,6 +229,10 @@ pub fn build(cfg: &Config, paths: &AppPaths) -> Vec<ServiceSpec> {
             enabled: true, start_timeout_secs: 10, runtime: false, extra_ports: vec![("SMTP", cfg.mailpit.smtp)], role: ServiceRole::None, pool: None, preflight: None, launch: mailpit, stop: Stop::Kill,
         },
     ]);
+    // Adminer (phase 7, ADR-021) : à la demande, mode autonome seulement.
+    if paths.standalone {
+        specs.push(crate::adminer::spec(cfg, paths));
+    }
     // Workers php-cgi (mode autonome) : masqués dans la grille, démarrés avant le moteur web.
     specs.extend(crate::php_pool::specs(cfg, paths));
     specs

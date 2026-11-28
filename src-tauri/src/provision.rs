@@ -211,7 +211,7 @@ pub fn write_php_ini(php_dir: &Path, cacert: &Path) -> Result<(), AppError> {
 
 pub fn my_ini_text(cfg: &Config, paths: &AppPaths, mysql_dir: &Path) -> String {
     format!(
-        "[client]\nport={port}\n\n[mysqld]\nbasedir=\"{base}\"\ndatadir=\"{data}\"\nport={port}\nbind-address=127.0.0.1\nmysqlx=OFF\ncharacter-set-server=utf8mb4\nmax_allowed_packet=512M\nsecure-file-priv=\"\"\nexplicit_defaults_for_timestamp=1\nskip-name-resolve\n\n[mysqldump]\nquick\nmax_allowed_packet=512M\n",
+        "[client]\nport={port}\n\n[mysqld]\nbasedir=\"{base}\"\ndatadir=\"{data}\"\nport={port}\nbind-address=127.0.0.1\nmysqlx=OFF\ncharacter-set-server=utf8mb4\nmax_allowed_packet=512M\nsecure-file-priv=\"\"\nexplicit_defaults_for_timestamp=1\n\n[mysqldump]\nquick\nmax_allowed_packet=512M\n",
         port = cfg.mysql.port,
         base = slash(mysql_dir),
         data = slash(&paths.mysql_data()),
@@ -306,6 +306,8 @@ mod tests {
         let (c, p) = cfg_paths();
         let s = my_ini_text(&c, &p, Path::new("C:/m"));
         assert!(s.contains("bind-address=127.0.0.1") && s.contains("mysqlx=OFF"));
+        // mesuré (phase 7, lot 7.1) : avec `skip-name-resolve`, `root@localhost` est refusé en TCP sur 127.0.0.1 (erreur 1130)
+        assert!(!s.contains("skip-name-resolve"));
         assert!(s.contains("datadir=\"C:/astral-dev/data/mysql\""));
     }
 
@@ -509,6 +511,37 @@ mod tests {
 
     /// Sans Laragon : installe TOUT depuis le catalogue (≈ 400 Mo) puis démarre la pile.
     /// `cargo test standalone_real_download -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_adminer_install_is_verified_and_idempotent() {
+        use crate::catalog::Catalog;
+        use crate::components::{install, is_installed, Options, Outcome};
+        use crate::install::Installed;
+        let root = std::env::var("ASTRAL_TEST_ROOT").unwrap_or_else(|_| "C:/astral-dev-test-p7".into());
+        let cfg = Config::standalone(&root, false, |_| false);
+        let paths = AppPaths::from_config(&cfg);
+        for d in [paths.data.clone(), paths.logs()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let cat = Catalog::embedded().unwrap();
+        for id in ["adminer", "adminer-theme"] {
+            let c = cat.component(id).unwrap();
+            let v = &c.versions[0];
+            for pass in 0..2 {
+                let out = install(&paths.root, &paths.data, c, v, &Options { allow_local_http: false }, &std::sync::atomic::AtomicBool::new(false), |_, _| {}, None)
+                    .unwrap_or_else(|e| panic!("{id} : {e}"));
+                println!("{id} passe {pass} : {}", if matches!(out, Outcome::Installed(_)) { "installé" } else { "déjà là" });
+            }
+            assert!(is_installed(&paths, &Installed::default(), c, v), "{id} absent après installation");
+        }
+        let dir = paths.root.join("bin").join("adminer");
+        let php = std::fs::read(dir.join("adminer.php")).unwrap();
+        let css = std::fs::read(dir.join("adminer.css")).unwrap();
+        assert_eq!(php.len(), 586_294);
+        assert_eq!(css.len(), 69_326);
+        assert!(css.starts_with(b"/* Adminer design rmsoft */"));
+    }
+
     #[test]
     #[ignore]
     fn standalone_real_download_and_stack() {

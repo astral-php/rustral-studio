@@ -27,7 +27,26 @@ h1{margin:0;font-size:26px}header p{margin:4px 0 0;color:var(--muted);font-size:
 .dot.starting,.dot.stopping{background:#f59e0b}.dot.failed{background:#ef4444}
 .err{color:var(--err);font-size:11px;margin-bottom:6px;word-break:break-word}
 .toast{position:fixed;right:20px;bottom:20px;max-width:460px;padding:12px 16px;border-radius:12px;background:var(--panel);border:1px solid var(--line);opacity:0;pointer-events:none;transition:opacity .2s}
-.toast.show{opacity:1}.toast.bad{border-color:#ef4444}
+.toast.show{opacity:1;pointer-events:auto;cursor:pointer}
+/* Messages typés : info bleu, succès vert, avertissement orange, erreur rouge (bordure + fond teinté) */
+:root{--info:#60a5fa}
+@media (prefers-color-scheme: light){:root{--info:#1d4ed8}}
+.toast{display:flex;gap:10px;align-items:flex-start;border-left-width:5px;box-shadow:0 6px 24px rgba(0,0,0,.28);font-size:13px;line-height:1.4}
+.toast-icon{font-weight:700;flex:none}
+.toast.info{border-color:var(--info);background:linear-gradient(rgba(96,165,250,.14),rgba(96,165,250,.14)),var(--panel)}.toast.info .toast-icon{color:var(--info)}
+.toast.success{border-color:var(--ok);background:linear-gradient(rgba(34,197,94,.14),rgba(34,197,94,.14)),var(--panel)}.toast.success .toast-icon{color:var(--ok)}
+.toast.warning{border-color:var(--amber);background:linear-gradient(rgba(245,158,11,.16),rgba(245,158,11,.16)),var(--panel)}.toast.warning .toast-icon{color:var(--amber)}
+.toast.danger{border-color:var(--err);background:linear-gradient(rgba(239,68,68,.16),rgba(239,68,68,.16)),var(--panel)}.toast.danger .toast-icon{color:var(--err)}
+/* Message affiché dans une fenêtre modale ouverte : collé en bas de la fenêtre, toujours visible */
+.dlg-flash{position:sticky;bottom:0;display:flex;gap:10px;align-items:flex-start;justify-content:center;margin-top:14px;padding:10px 14px;border-radius:10px;border:1px solid;border-left-width:5px;font-size:13px;line-height:1.4;cursor:pointer;color:var(--text);background-color:var(--panel);box-shadow:0 -4px 14px rgba(0,0,0,.18)}
+.dlg-flash.info{border-color:var(--info);background-image:linear-gradient(rgba(96,165,250,.16),rgba(96,165,250,.16))}.dlg-flash.info .toast-icon{color:var(--info)}
+.dlg-flash.success{border-color:var(--ok);background-image:linear-gradient(rgba(34,197,94,.16),rgba(34,197,94,.16))}.dlg-flash.success .toast-icon{color:var(--ok)}
+.dlg-flash.warning{border-color:var(--amber);background-image:linear-gradient(rgba(245,158,11,.18),rgba(245,158,11,.18))}.dlg-flash.warning .toast-icon{color:var(--amber)}
+.dlg-flash.danger{border-color:var(--err);background-image:linear-gradient(rgba(239,68,68,.18),rgba(239,68,68,.18))}.dlg-flash.danger .toast-icon{color:var(--err)}
+/* Messages statiques (à côté des boutons) */
+.flash{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;border:1px solid;font-size:12px;font-weight:600}
+.flash.info{color:var(--info);border-color:var(--info)}.flash.success{color:var(--ok);border-color:var(--ok)}
+.flash.warning{color:var(--amber);border-color:var(--amber);background:rgba(245,158,11,.10)}.flash.danger{color:var(--err);border-color:var(--err);background:rgba(239,68,68,.10)}
 dialog{width:min(820px,90vw);background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px}
 dialog::backdrop{background:#0008}
 dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
@@ -121,6 +140,7 @@ nav a{cursor:pointer}
 .fiche-quick{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .fiche-quick .grp{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 #fiche .inline input{flex:1;min-width:0}
+#fiche-db-info .badge{font-size:12px}
 #fiche-out{min-height:90px;max-height:220px}
 .fiche-foot{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--line);padding-top:12px}
 /* Fenêtre réduite : les boutons d'action passent sous la ligne du projet */
