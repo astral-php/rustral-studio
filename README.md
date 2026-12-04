@@ -1,7 +1,7 @@
 # Rustral Studio
 
 ![Langage](https://img.shields.io/badge/langage-Rust-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-v0.9.2--dev-blue)
+![Version](https://img.shields.io/badge/version-v0.9.3--dev-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 [![Tests](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@
 
 - **Rôle :** démarrer et surveiller le serveur web (Apache et/ou Caddy), PHP, MySQL, Redis et Mailpit, créer des projets et les exposer en `.test` avec HTTPS local, et donner accès à leur base de données.
 - **Objectif :** offrir aux projets Astral PHP (starter, blog, forum, shop…) un environnement prêt à l'emploi, sans configuration manuelle, qui installe lui-même ses composants avec vérification d'intégrité.
-- **État :** version alpha (`0.9.2-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+- **État :** version alpha (`0.9.3-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
 
 ## Fonctionnalités disponibles
 
@@ -30,7 +30,8 @@
 
 - [x] Création de projets (Composer) ou projet PHP vide ; activation en `.test` ; retrait
 - [x] Fiche projet : adresse, serveur, version de PHP, HTTPS, cache, console Astral, dossier
-- [x] Console Astral (commandes autorisées) ; cache Redis par projet
+- [x] Console Astral (commandes autorisées : migrations, cache, génération de modèles, DAO, contrôleurs et migrations, aide de chaque commande)
+- [x] Cache des projets (astral-cache) : installation complète (provider et `.env`, pilote fichiers par défaut), choix du pilote dans la fiche (fichiers, mémoire, Redis), test du cache
 - [x] Explorateur Redis (statistiques, clés, console en lecture seule par défaut)
 - [x] Mailpit en un clic (navigateur ou fenêtre dédiée) ; tableau de bord avec la topologie réelle
 - [x] Bases de données : section dédiée de la fiche projet (SQLite ou MySQL)

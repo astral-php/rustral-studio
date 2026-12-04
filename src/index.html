@@ -169,6 +169,11 @@ Exemples (écriture : activer le mode avancé) :
       <p class="muted" id="fiche-sub"></p>
       <section class="fiche-sec"><h4>Configuration technique</h4><div class="fiche-line" id="fiche-config"></div></section>
       <section class="fiche-sec"><h4>Options</h4><div class="fiche-line" id="fiche-options"></div></section>
+      <section class="fiche-sec" id="fiche-cache" hidden>
+        <h4>Cache</h4>
+        <div class="fiche-line" id="fiche-cache-info"></div>
+        <div class="fiche-line" id="fiche-cache-actions"></div>
+      </section>
       <section class="fiche-sec" id="fiche-db" hidden>
         <h4>Base de données</h4>
         <div class="fiche-line" id="fiche-db-info"></div>
@@ -179,6 +184,7 @@ Exemples (écriture : activer le mode avancé) :
         <div class="fiche-quick" id="fiche-quick"></div>
         <div class="inline">
           <select id="fiche-cmd" aria-label="Commande"></select>
+          <select id="fiche-help" hidden aria-label="Commande dont afficher l'aide"></select>
           <input id="fiche-args" placeholder="arguments ex. Article --api" autocomplete="off" aria-label="Arguments">
           <button class="btn small primary" id="fiche-run">Exécuter</button>
         </div>
@@ -203,7 +209,8 @@ Exemples (écriture : activer le mode avancé) :
     <dialog id="job">
       <header><strong id="job-title"></strong><button class="btn small" id="job-close">Fermer</button></header>
       <div class="inline" id="job-controls" hidden>
-        <select id="job-cmd"></select>
+        <select id="job-cmd" aria-label="Commande"></select>
+        <select id="job-help" hidden aria-label="Commande dont afficher l'aide"></select>
         <input id="job-args" placeholder="arguments ex. Article --api" autocomplete="off">
         <button class="btn small primary" id="job-run">Exécuter</button>
       </div>

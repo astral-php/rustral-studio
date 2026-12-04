@@ -31,10 +31,14 @@ const MOCK = {
   redis_info: () => ({ version: "5.0.14", uptime_seconds: 100, used_memory_human: "1K", connected_clients: 1, keyspace_hits: 1, keyspace_misses: 1, ops_per_sec: 1, dbsize: 3 }),
   // Phase 7 : état de la base d'un projet, modifiable depuis le test (window.__db)
   project_db_status: () => window.__db,
+  cache_status: () => window.__cache,
+  cache_prepare: () => ({ provider_registered: true, keys_added: ["CACHE_DRIVER"] }), cache_set_driver: () => null, cache_test: () => "Cache « file » opérationnel : astral-cache a écrit, relu puis supprimé une clé de test.",
   open_adminer: () => null, create_mysql_db: () => ({ db: "demo", user: "demo", port: 3306 }), use_sqlite: () => "database/demo.sqlite", drop_mysql_db: () => ({ db: "demo", user: "demo", port: 3306 }), start_service: () => null,
   redis_scan: () => ({ cursor: "0", keys: [{ key: "astral:cache:a", kind: "string", ttl: 60 }] }),
 };
 window.__calls = [];
+window.__cache = { astral: true, has_env: true, driver: "file", support: "astral-cache", provider_registered: true, ext_redis: true, redis_up: true, redis_port: 6379, has_backup: false, needs_setup: false,
+  drivers: [{id:"file",label:"Fichiers (défaut)",available:true,note:null},{id:"array",label:"Mémoire (array)",available:true,note:"sans persistance entre les requêtes : pour les tests"},{id:"redis",label:"Redis",available:true,note:null},{id:"memcache",label:"Memcache",available:false,note:"Memcached n'est pas fourni par Rustral Studio"}] };
 window.__db = { kind: "sqlite", driver: "sqlite", name: "database/demo.sqlite", user: null, exists: true, size: 4096, mysql_up: true, adminer_installed: true, can_create_mysql: true, mysql_db_exists: false };
 window.__TAURI__ = { core: { invoke: async (c, a) => { window.__calls.push(c); if (MOCK[c]) return MOCK[c](a); return null; } }, event: { listen: async () => () => {} }, app: { getVersion: async () => "test" } };
 window.__errors = [];

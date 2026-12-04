@@ -12,7 +12,17 @@ const el = (tag, cls, text) => {
 
 import { installRecommended } from "./components.js";
 
-const COMMANDS = ["list", "migrate", "migrate:status", "migrate:rollback", "cache:clear", "make:module", "help"];
+// Commandes de la console (liste blanche côté Rust). « aide » n'est pas une commande Astral : l'aide d'une commande est
+// `<commande> --help` ; on choisit donc la commande dans un second menu.
+const COMMANDS = ["list", "migrate", "migrate:status", "migrate:rollback", "cache:clear", "make:module", "make:model", "make:dao", "make:controller", "make:migration"];
+const HELP = "__aide";
+const HINTS = {
+  "make:module": "Nom ex. Article [--api] [--no-migrate]",
+  "make:model": "Nom ex. Article",
+  "make:dao": "Nom ex. Article",
+  "make:controller": "Nom ex. Article [--resource | --api]",
+  "make:migration": "Nom ex. create_articles_table",
+};
 let toast = (m) => console.error(m);
 let currentJob = null;
 let currentProject = null;
@@ -41,7 +51,19 @@ export function initProjects(toastFn) {
   $("job-close").addEventListener("click", () => $("job").close());
   $("cache-close").addEventListener("click", () => $("cache").close());
   $("job-run").addEventListener("click", () => runConsole("job"));
-  for (const id of ["job-cmd", "fiche-cmd"]) $(id).replaceChildren(...COMMANDS.map((c) => { const o = el("option", null, c); o.value = c; return o; }));
+  for (const ui of ["job", "fiche"]) {
+    const sel = $(`${ui}-cmd`), help = $(`${ui}-help`), args = $(`${ui}-args`);
+    sel.replaceChildren(...COMMANDS.map((c) => { const o = el("option", null, c); o.value = c; return o; }), Object.assign(el("option", null, "aide d'une commande…"), { value: HELP }));
+    help.replaceChildren(...COMMANDS.filter((c) => c !== "list").map((c) => { const o = el("option", null, c); o.value = c; return o; }));
+    const refresh = () => {
+      const isHelp = sel.value === HELP;
+      help.hidden = !isHelp;
+      args.hidden = isHelp;
+      args.placeholder = HINTS[sel.value] ?? "arguments (facultatif)";
+    };
+    sel.addEventListener("change", refresh);
+    refresh();
+  }
   // F-016 : un nouveau dossier apparaît sous www/
   T().event.listen("www-new-project", (e) => {
     toast(`Nouveau dossier détecté : ${e.payload}`, "info");
@@ -115,9 +137,9 @@ async function load() {
       if (p.astral) {
         const c = el("button", "btn small", "Console");
         c.addEventListener("click", () => openConsole(p.name));
-        const k = el("button", "btn small" + (p.cache_driver === "redis" ? " on" : ""), p.cache_driver === "redis" ? "Cache Redis ✓" : "Cache Redis");
-        k.title = p.cache_driver === "redis" ? "Le cache Redis est actif pour ce projet (CACHE_DRIVER=redis)" : "Utiliser Redis pour le cache de ce projet";
-        k.addEventListener("click", () => openCache(p.name));
+        const k = el("button", "btn small", "Cache");
+        k.title = "Ouvre la fiche du projet (section Cache : installation d'astral-cache, choix du pilote, test)";
+        k.addEventListener("click", () => openFiche(p.name));
         box.append(c, k);
       }
       if (!(p.vhost && p.hosts)) {
@@ -166,6 +188,7 @@ function openFiche(name) {
 
 function quickCommand(cmd) {
   $("fiche-cmd").value = cmd;
+  $("fiche-cmd").dispatchEvent(new Event("change"));
   $("fiche-args").value = "";
   runConsole("fiche");
 }
@@ -187,17 +210,10 @@ function renderFiche() {
     field("Serveur", ...Array.from(backendCell(p, lastPhp).childNodes)),
     field("Version de PHP", ...Array.from(phpCell(p, lastPhp).childNodes)),
   );
-  // Options : HTTPS, cache
+  // Options : HTTPS (le cache a sa propre section)
   const hb = httpsButton(p);
-  const cacheNodes = [el("span", "mono", p.cache_driver ?? "—")];
-  if (p.astral) {
-    const k = el("button", "btn small" + (p.cache_driver === "redis" ? " on" : ""), "Cache Redis…");
-    k.addEventListener("click", () => openCache(p.name));
-    cacheNodes.push(k);
-  }
   $("fiche-options").replaceChildren(
     field("HTTPS", hb ?? el("span", "muted", p.vhost ? "mkcert non installé (page Composants)" : "Activez d'abord le projet")),
-    field("Cache", ...cacheNodes),
   );
   // Console : outils sans argument en un clic ; la console elle-même reste en place
   $("fiche-console").hidden = !p.astral;
@@ -226,7 +242,112 @@ function renderFiche() {
     foot.append(x);
   }
   foot.hidden = !foot.childElementCount;
+  renderCache(p);
   renderDb(p);
+}
+
+// ---------- 0.9.3 : section « Cache » de la fiche (ADR-022) ----------
+async function renderCache(p) {
+  const sec = $("fiche-cache");
+  const name = p.name;
+  if (!p.astral) { sec.hidden = true; return; }
+  let s;
+  try { s = await invoke("cache_status", { project: name }); } catch (e) { sec.hidden = true; return; }
+  if (ficheName !== name) return;
+  sec.hidden = false;
+  const info = $("fiche-cache-info"), acts = $("fiche-cache-actions");
+  info.replaceChildren();
+  acts.replaceChildren();
+  const field = (label, ...nodes) => { const f = el("div", "fiche-field"); f.append(el("span", null, label), ...nodes); return f; };
+  const btn = (label, title, fn, cls = "btn small") => {
+    const b = el("button", cls, label);
+    if (title) b.title = title;
+    b.addEventListener("click", async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e); } if (ficheName === name) renderCache(p); });
+    acts.append(b);
+    return b;
+  };
+  const flash = (kind, text) => { const f = el("span", "flash " + kind, (kind === "warning" ? "⚠ " : kind === "danger" ? "✕ " : "ℹ ") + text); f.setAttribute("role", kind === "info" ? "status" : "alert"); acts.append(f); };
+
+  if (!s.has_env) {
+    info.append(field("Cache", el("span", "muted", "—")));
+    btn("Créer le .env", "Copie .env.example en .env (sans jamais écraser un .env existant)", async () => {
+      await invoke("create_env", { project: name });
+      toast("Fichier .env créé depuis .env.example.", "success");
+      load();
+    }, "btn small primary");
+    flash("warning", ".env introuvable : le projet n'est pas configuré.");
+    return;
+  }
+  if (s.support === "integre") {
+    info.append(field("Cache", el("span", "mono", s.driver ?? "—")), field("Type", el("span", "mono", "intégré au projet")));
+    btn("Cache Redis…", "Cache intégré au projet : utilisation de Redis (fenêtre dédiée)", async () => openCache(name));
+    return;
+  }
+  if (s.support === "absent") {
+    info.append(field("Cache", el("span", "muted", "astral-cache n'est pas installé")));
+    btn("Installer astral-cache", "composer require astral-php/astral-cache, enregistrement du provider et .env (pilote fichiers par défaut)", async () => installCachePackage(name), "btn small primary");
+    return;
+  }
+  // astral-cache installé
+  info.append(field("Pilote", el("span", "mono", s.driver ?? "non défini")));
+  if (s.needs_setup) {
+    flash("warning", "Installation à terminer : provider non enregistré ou CACHE_DRIVER absent du .env.");
+    btn("Terminer l'installation", "Enregistre le CacheServiceProvider et ajoute CACHE_DRIVER=file, CACHE_PREFIX, CACHE_TTL au .env (sans écraser l'existant)", async () => {
+      const r = await invoke("cache_prepare", { project: name });
+      toast(`Installation terminée${r.keys_added.length ? ` : ${r.keys_added.join(", ")} ajouté(s) au .env` : ""}.`, "success");
+      load();
+    }, "btn small primary");
+    return;
+  }
+  const sel = document.createElement("select");
+  sel.className = "btn small";
+  sel.setAttribute("aria-label", "Pilote du cache");
+  const known = s.drivers.map((d) => d.id);
+  if (s.driver && !known.includes(s.driver)) {
+    const o = document.createElement("option");
+    o.value = s.driver; o.textContent = `${s.driver} (non géré ici)`; o.disabled = true;
+    sel.append(o);
+  }
+  for (const d of s.drivers) {
+    const o = document.createElement("option");
+    o.value = d.id;
+    o.textContent = d.available ? d.label : `${d.label} — indisponible`;
+    o.disabled = !d.available;
+    sel.append(o);
+  }
+  sel.value = s.driver ?? "file";
+  const field2 = field("Changer de pilote", sel);
+  info.append(field2);
+  const noteBox = el("span", "flash info");
+  noteBox.hidden = true;
+  const showNote = () => {
+    const d = s.drivers.find((x) => x.id === sel.value);
+    const note = d?.note;
+    noteBox.hidden = !note;
+    noteBox.className = "flash " + (d && !d.available ? "warning" : "info");
+    noteBox.textContent = note ? (d.available ? "ℹ " : "⚠ ") + note : "";
+  };
+  const apply = btn("Appliquer", "Écrit CACHE_DRIVER dans le .env puis lance cache:clear", async () => {
+    const driver = sel.value;
+    if (!confirm(`Passer le cache de « ${name} » sur « ${driver} » ?\n\nLe .env est modifié (CACHE_DRIVER${driver === "redis" ? " et REDIS_*" : ""}, sauvegarde .env.astral-dev.bak), puis « cache:clear » est lancé.`)) return;
+    await invoke("cache_set_driver", { project: name, driver });
+    toast(`Cache : pilote « ${driver} » appliqué.`, "success");
+    quickCommand("cache:clear");
+  }, "btn small primary");
+  apply.disabled = sel.value === s.driver;
+  sel.addEventListener("change", () => {
+    const d = s.drivers.find((x) => x.id === sel.value);
+    apply.disabled = sel.value === s.driver || !d?.available;
+    showNote();
+  });
+  btn("Tester le cache", "PHP écrit, relit puis supprime une clé avec astral-cache et les valeurs du .env", async () => {
+    toast(await invoke("cache_test", { project: name }), "success");
+  });
+  acts.append(noteBox);
+  showNote();
+  // Redis indisponible : sa raison reste visible (l'option est grisée et ne peut pas être sélectionnée)
+  const rd = s.drivers.find((x) => x.id === "redis");
+  if (rd && !rd.available) flash("warning", `Redis : ${rd.note}`);
 }
 
 // ---------- Phase 7 : section « Base de données » de la fiche (ADR-021) ----------
@@ -442,8 +563,9 @@ function openConsole(project) {
 async function runConsole(ui = "job") {
   consoleUi = ui;
   if (ui === "fiche") currentProject = ficheName;
-  const extra = cu("args").value.trim().split(/\s+/).filter(Boolean);
-  const args = [cu("cmd").value, ...extra];
+  const isHelp = cu("cmd").value === HELP;
+  const extra = isHelp ? ["--help"] : cu("args").value.trim().split(/\s+/).filter(Boolean);
+  const args = [isHelp ? cu("help").value : cu("cmd").value, ...extra];
   cu("out").textContent = `$ php bin/console ${args.join(" ")}\n`;
   cu("status").textContent = "En cours…";
   cu("run").disabled = true;
@@ -613,6 +735,16 @@ async function installCachePackage(project) {
   $("cache").close();
   openJob(`composer require astral-cache — ${project}`, false);
   $("job-status").textContent = "Composer en cours…";
-  onJobDone = () => { onJobDone = null; $("job").close(); openCache(project); };
+  onJobDone = async (code) => {
+    onJobDone = null;
+    $("job").close();
+    if (code !== 0) { toast("L'installation d'astral-cache a échoué : voir la console.", "danger"); return; }
+    try {
+      const r = await invoke("cache_prepare", { project });
+      toast(`astral-cache installé et configuré${r.provider_registered ? " (provider enregistré)" : ""}${r.keys_added.length ? ` ; .env : ${r.keys_added.join(", ")}` : ""}. Pilote : fichiers.`, "success");
+    } catch (e) { toast(e); }
+    if (ficheName === project) renderCache(lastList.find((x) => x.name === project) ?? { name: project, astral: true });
+    load();
+  };
   try { currentJob = await invoke("add_cache_package", { project }); } catch (e) { toast(e); }
 }

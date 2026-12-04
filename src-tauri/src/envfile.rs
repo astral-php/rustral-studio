@@ -35,6 +35,23 @@ pub fn set_keys(text: &str, pairs: &[(&str, &str)]) -> String {
     out
 }
 
+/// Ajoute les clés **absentes** (ligne active) sans jamais modifier une clé déjà présente. Renvoie le nouveau texte et
+/// les noms des clés ajoutées (vide : le texte est inchangé).
+pub fn ensure_keys(text: &str, pairs: &[(&str, &str)]) -> (String, Vec<String>) {
+    let present = |k: &str| {
+        text.lines().any(|l| {
+            let t = l.trim();
+            !t.starts_with('#') && t.split_once('=').map_or(false, |(key, _)| key.trim() == k)
+        })
+    };
+    let missing: Vec<(&str, &str)> = pairs.iter().copied().filter(|(k, _)| !present(k)).collect();
+    if missing.is_empty() {
+        return (text.to_string(), vec![]);
+    }
+    let names = missing.iter().map(|(k, _)| k.to_string()).collect();
+    (set_keys(text, &missing), names)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,5 +84,14 @@ mod tests {
         let once = set_keys("CACHE_DRIVER=file\n", &pairs);
         assert_eq!(set_keys(&once, &pairs), once);
         assert_eq!(env_value(&once, "CACHE_DRIVER").as_deref(), Some("redis"));
+    }
+
+    #[test]
+    fn ensure_keys_adds_only_missing_keys_and_never_overwrites() {
+        let (out, added) = ensure_keys("APP=x\nCACHE_DRIVER=redis\n# CACHE_TTL=1\n", &[("CACHE_DRIVER", "file"), ("CACHE_PREFIX", "astral:"), ("CACHE_TTL", "3600")]);
+        assert_eq!(added, ["CACHE_PREFIX", "CACHE_TTL"], "la ligne commentée ne compte pas comme présente");
+        assert!(out.contains("CACHE_DRIVER=redis\n") && !out.contains("CACHE_DRIVER=file") && out.contains("CACHE_PREFIX=astral:\n") && out.contains("CACHE_TTL=3600\n"));
+        let (same, none) = ensure_keys(&out, &[("CACHE_DRIVER", "file"), ("CACHE_PREFIX", "x")]);
+        assert!(none.is_empty() && same == out, "idempotent");
     }
 }

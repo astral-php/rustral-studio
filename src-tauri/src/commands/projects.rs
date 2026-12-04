@@ -239,6 +239,13 @@ pub(crate) fn create_project(app: tauri::AppHandle, ctx: State<'_, Arc<Ctx>>, na
 }
 
 /// F-144 : projet vide (`public/index.php` avec `phpinfo()`), sans Composer. Refus si le dossier existe.
+/// Crée le `.env` du projet depuis `.env.example` (sans jamais écraser un `.env` existant).
+#[tauri::command]
+pub(crate) async fn create_env(ctx: State<'_, Arc<Ctx>>, project: String) -> Result<(), AppError> {
+    let c = ctx.inner().clone();
+    blocking(move || projects::create_env(&projects::project_dir(&c.paths.www, &project)?)).await
+}
+
 #[tauri::command]
 pub(crate) async fn create_blank_project(ctx: State<'_, Arc<Ctx>>, name: String) -> Result<(), AppError> {
     let c = ctx.inner().clone();

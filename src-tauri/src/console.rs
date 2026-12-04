@@ -9,8 +9,16 @@ use std::sync::mpsc;
 use std::os::windows::process::CommandExt;
 
 /// Sous-commandes autorisées depuis l'UI (SECURITE.md : liste blanche).
-pub const ALLOWED: [&str; 7] =
-    ["list", "help", "migrate", "migrate:status", "migrate:rollback", "cache:clear", "make:module"];
+pub const ALLOWED: [&str; 10] = [
+    "list", "migrate", "migrate:status", "migrate:rollback", "cache:clear",
+    "make:module", "make:model", "make:dao", "make:controller", "make:migration",
+];
+
+/// Nom d'une classe ou d'une migration à générer : lettres, chiffres et `_`, commence par une lettre (la commande
+/// Astral le normalise elle-même et ne remplace jamais un fichier existant).
+fn valid_generated_name(n: &str) -> bool {
+    n.len() <= 64 && n.chars().next().map_or(false, |c| c.is_ascii_alphabetic()) && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
 
 /// Sous-commande en liste blanche ; arguments limités à [A-Za-z0-9:_.=-] (jamais de shell de toute façon).
 pub fn check_args(args: &[String]) -> Result<(), AppError> {
@@ -23,12 +31,44 @@ pub fn check_args(args: &[String]) -> Result<(), AppError> {
     if args.len() > 8 {
         return Err(AppError::Io("trop d'arguments".into()));
     }
+    // commandes de génération : le nom (premier argument qui n'est pas une option) est strictement contrôlé
+    if first.starts_with("make:") {
+        let name = args[1..].iter().find(|a| !a.starts_with('-'));
+        if let Some(n) = name {
+            if !valid_generated_name(n) {
+                return Err(AppError::Io(format!("nom invalide : « {n} » (lettres, chiffres et _ ; commence par une lettre)")));
+            }
+        }
+    }
     for a in args {
         if a.is_empty() || a.len() > 80 || !a.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '.' | '=' | '-')) {
             return Err(AppError::Io(format!("argument refusé : {a}")));
         }
     }
     Ok(())
+}
+
+/// Retire les séquences d'échappement ANSI (couleurs, gras : `ESC [ … lettre`) : la console Astral les émet même avec
+/// `--no-ansi` (option annoncée mais sans effet), et la zone de sortie de l'interface n'est pas un terminal.
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\u{1b}' {
+            if it.peek() == Some(&'[') {
+                it.next();
+                // paramètres (chiffres, `;`, `?`…) puis un octet final `@` à `~`
+                for n in it.by_ref() {
+                    if ('@'..='~').contains(&n) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
 }
 
 pub fn pump<R: Read + Send + 'static>(r: R, err: bool, tx: mpsc::Sender<(bool, String)>) {
@@ -40,7 +80,7 @@ pub fn pump<R: Read + Send + 'static>(r: R, err: bool, tx: mpsc::Sender<(bool, S
             match br.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
+                    let line = strip_ansi(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
                     if tx.send((err, line)).is_err() {
                         break;
                     }
@@ -110,6 +150,27 @@ mod tests {
         assert!(check_args(&a(&["migrate", "x; del *"])).is_err());
         assert!(check_args(&a(&["migrate", "a b"])).is_err());
         assert!(check_args(&a(&["list", "$(x)"])).is_err());
+        // l'aide d'une commande est `<commande> --help` ; « help » n'existe pas dans la console Astral
+        assert!(check_args(&a(&["migrate", "--help"])).is_ok());
+        assert!(check_args(&a(&["make:controller", "--help"])).is_ok());
+        assert!(check_args(&a(&["help"])).is_err(), "help n'est pas une commande");
+        // génération : model, dao, controller, migration
+        for ok in [&["make:model", "Article"][..], &["make:dao", "Article"], &["make:controller", "Article", "--api"], &["make:controller", "Article", "--resource"], &["make:migration", "create_articles_table"]] {
+            assert!(check_args(&a(ok)).is_ok(), "{ok:?}");
+        }
+        for bad in [&["make:model", ".."][..], &["make:model", "a.b"], &["make:dao", "1Article"], &["make:controller", "A-B"], &["make:migration", "a:b"], &["make:model", "Article", "../x"]] {
+            assert!(check_args(&a(bad)).is_err(), "{bad:?} doit être refusé");
+        }
+        assert!(check_args(&a(&["make:module", "Article", "--api", "--no-migrate"])).is_ok());
+    }
+
+    #[test]
+    fn ansi_sequences_are_stripped_from_console_output() {
+        assert_eq!(strip_ansi("\u{1b}[36mmigrate\u{1b}[0m — Exécute"), "migrate — Exécute");
+        assert_eq!(strip_ansi("\u{1b}[1m| Migration  |\u{1b}[0m"), "| Migration  |");
+        assert_eq!(strip_ansi("a \u{1b}[33;1mphp astral\u{1b}[0m <commande> \u{1b}[33m--help\u{1b}[0m"), "a php astral <commande> --help");
+        assert_eq!(strip_ansi("texte sans couleur é"), "texte sans couleur é");
+        assert_eq!(strip_ansi("fin tronquée \u{1b}[3"), "fin tronquée ");
     }
 
     #[test]
@@ -139,6 +200,7 @@ mod tests {
         let code = run(&php, &a(&["bin/console", "list"]), &paths.www.join("astral-starter"), paths.active_php().as_deref(), |_, l| out.push(l)).unwrap();
         assert_eq!(code, 0, "{out:?}");
         assert!(out.iter().any(|l| l.contains("migrate")), "{out:?}");
+        assert!(out.iter().all(|l| !l.contains('\u{1b}')), "séquences ANSI dans la sortie : {out:?}");
     }
 
     /// Réel + réseau (Packagist) : crée astral-starter dans un dossier temporaire.

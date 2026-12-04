@@ -33,6 +33,18 @@ fn safe_component(n: &str) -> bool {
         && !n.contains("..")
 }
 
+/// Crée le `.env` d'un projet à partir de `.env.example` (copie ; jamais d'écrasement d'un `.env` existant).
+pub fn create_env(dir: &Path) -> Result<(), AppError> {
+    let (env, example) = (dir.join(".env"), dir.join(".env.example"));
+    if env.exists() {
+        return Err(AppError::NotStartable("le projet a déjà un fichier .env".into()));
+    }
+    if !example.is_file() {
+        return Err(AppError::NotStartable(".env.example introuvable : créez le .env à la main".into()));
+    }
+    std::fs::copy(&example, &env).map(|_| ()).map_err(|e| AppError::Io(e.to_string()))
+}
+
 pub fn project_dir(www: &Path, name: &str) -> Result<PathBuf, AppError> {
     if !safe_component(name) {
         return Err(AppError::Io(format!("nom de projet invalide : {name}")));
@@ -165,5 +177,26 @@ mod tests {
         assert_eq!(l[0].package.as_deref(), Some("astral-php/astral-blog"));
         assert!(!l[1].astral && !l[1].vhost && !l[1].hosts);
         std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    fn create_env_copies_the_example_and_never_overwrites() {
+        let d = std::env::temp_dir().join(format!("rs-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        assert!(create_env(&d).is_err(), "pas de .env.example");
+        std::fs::write(d.join(".env.example"), "APP_NAME=x
+DB_DRIVER=sqlite
+").unwrap();
+        create_env(&d).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "APP_NAME=x
+DB_DRIVER=sqlite
+");
+        std::fs::write(d.join(".env"), "PERSO=1
+").unwrap();
+        assert!(create_env(&d).is_err(), "un .env existant n'est jamais écrasé");
+        assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "PERSO=1
+");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }
