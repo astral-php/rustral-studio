@@ -109,6 +109,8 @@ pub enum WebMode {
 #[serde(default)]
 pub struct MysqlCfg {
     pub port: u16,
+    /// Mémoire réduite (ADR-023) : `performance_schema=OFF` et tampon InnoDB de 64 Mo. Faux : valeurs MySQL par défaut.
+    pub low_memory: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -172,7 +174,7 @@ impl Default for WebCfg {
 }
 impl Default for MysqlCfg {
     fn default() -> Self {
-        Self { port: 3306 }
+        Self { port: 3306, low_memory: true }
     }
 }
 impl Default for MailpitCfg {
@@ -225,8 +227,15 @@ impl Config {
             None => {
                 let cfg = Config::standalone(HOME_DIR, crate::provision::find_laragon().is_some(), |p| crate::probe::port_open(p));
                 let file = Path::new(HOME_DIR).join(FILE_NAME);
-                if let Err(e) = std::fs::create_dir_all(HOME_DIR).and_then(|_| std::fs::write(&file, cfg.to_toml())) {
-                    eprintln!("rustral-studio : configuration non écrite ({e})");
+                match std::fs::create_dir_all(HOME_DIR).and_then(|_| std::fs::write(&file, cfg.to_toml())) {
+                    // nouvelle installation : dossier de données réservé à l'utilisateur (ADR-023) ; échec non bloquant
+                    Ok(()) if cfg.mode == "standalone" => {
+                        if let Err(e) = crate::secure::restrict_root(Path::new(HOME_DIR)) {
+                            eprintln!("rustral-studio : droits du dossier de données non restreints ({e})");
+                        }
+                    }
+                    Ok(()) => {}
+                    Err(e) => eprintln!("rustral-studio : configuration non écrite ({e})"),
                 }
                 Ok(cfg)
             }
@@ -314,10 +323,10 @@ impl Config {
 
     pub fn to_toml(&self) -> String {
         format!(
-            "# Rustral Studio — configuration (mode autonome, ADR-011)\n# Aucun secret ici : le mot de passe Redis est généré dans data/secrets.\nmode = \"{mode}\"\n\n[paths]\nroot = \"{root}\"\nwww  = \"{www}\"\ndata = \"{data}\"\n\n[web]\nserver = \"{srv}\"\nmode = \"{wmode}\"\nport = {wp}\ntld = \"{tld}\"\n\n[php]\nversion = \"{php}\"\n\n[mysql]\nport = {my}\n\n[mailpit]\nsmtp = {ms}\nhttp = {mh}\n\n[adminer]\nport = {adp}\n\n[redis]\nenabled = {re}\nbind = \"{rb}\"\nport = {rp}\nmaxmemory = \"{rm}\"\npolicy = \"{pol}\"\npersist = {per}\npassword = \"{pw}\"\n\n[ui]\nclose_to_tray = {ct}\nstart_minimized = {sm}\nautostart_services = {au}\n",
+            "# Rustral Studio — configuration (mode autonome, ADR-011)\n# Aucun secret ici : le mot de passe Redis est généré dans data/secrets.\nmode = \"{mode}\"\n\n[paths]\nroot = \"{root}\"\nwww  = \"{www}\"\ndata = \"{data}\"\n\n[web]\nserver = \"{srv}\"\nmode = \"{wmode}\"\nport = {wp}\ntld = \"{tld}\"\n\n[php]\nversion = \"{php}\"\n\n[mysql]\nport = {my}\nlow_memory = {lm}\n\n[mailpit]\nsmtp = {ms}\nhttp = {mh}\n\n[adminer]\nport = {adp}\n\n[redis]\nenabled = {re}\nbind = \"{rb}\"\nport = {rp}\nmaxmemory = \"{rm}\"\npolicy = \"{pol}\"\npersist = {per}\npassword = \"{pw}\"\n\n[ui]\nclose_to_tray = {ct}\nstart_minimized = {sm}\nautostart_services = {au}\n",
             mode = self.mode, root = self.paths.root, www = self.paths.www, data = self.paths.data,
             srv = self.web.server, wmode = self.web.mode, wp = self.web.port, tld = self.web.tld, php = self.php.version,
-            my = self.mysql.port, ms = self.mailpit.smtp, mh = self.mailpit.http, adp = self.adminer.port,
+            my = self.mysql.port, lm = self.mysql.low_memory, ms = self.mailpit.smtp, mh = self.mailpit.http, adp = self.adminer.port,
             re = self.redis.enabled, rb = self.redis.bind, rp = self.redis.port, rm = self.redis.maxmemory,
             pol = self.redis.policy, per = self.redis.persist, pw = self.redis.password,
             ct = self.ui.close_to_tray, sm = self.ui.start_minimized, au = self.ui.autostart_services,

@@ -210,8 +210,10 @@ pub fn write_php_ini(php_dir: &Path, cacert: &Path) -> Result<(), AppError> {
 }
 
 pub fn my_ini_text(cfg: &Config, paths: &AppPaths, mysql_dir: &Path) -> String {
+    // mémoire réduite (ADR-023, mesuré : MySQL ≈ 490 Mo au repos) : sans schéma de performance, tampon InnoDB de 64 Mo
+    let light = if cfg.mysql.low_memory { "performance_schema=OFF\ninnodb_buffer_pool_size=64M\n" } else { "" };
     format!(
-        "[client]\nport={port}\n\n[mysqld]\nbasedir=\"{base}\"\ndatadir=\"{data}\"\nport={port}\nbind-address=127.0.0.1\nmysqlx=OFF\ncharacter-set-server=utf8mb4\nmax_allowed_packet=512M\nsecure-file-priv=\"\"\nexplicit_defaults_for_timestamp=1\n\n[mysqldump]\nquick\nmax_allowed_packet=512M\n",
+        "[client]\nport={port}\n\n[mysqld]\nbasedir=\"{base}\"\ndatadir=\"{data}\"\nport={port}\nbind-address=127.0.0.1\nmysqlx=OFF\ncharacter-set-server=utf8mb4\nmax_allowed_packet=512M\nsecure-file-priv=\"\"\nexplicit_defaults_for_timestamp=1\n{light}\n[mysqldump]\nquick\nmax_allowed_packet=512M\n",
         port = cfg.mysql.port,
         base = slash(mysql_dir),
         data = slash(&paths.mysql_data()),
@@ -308,6 +310,12 @@ mod tests {
         assert!(s.contains("bind-address=127.0.0.1") && s.contains("mysqlx=OFF"));
         // mesuré (phase 7, lot 7.1) : avec `skip-name-resolve`, `root@localhost` est refusé en TCP sur 127.0.0.1 (erreur 1130)
         assert!(!s.contains("skip-name-resolve"));
+        // mémoire réduite par défaut (ADR-023) ; désactivable
+        assert!(s.contains("performance_schema=OFF\n") && s.contains("innodb_buffer_pool_size=64M\n"));
+        let mut full = c.clone();
+        full.mysql.low_memory = false;
+        let s2 = my_ini_text(&full, &p, Path::new("C:/x"));
+        assert!(!s2.contains("performance_schema") && !s2.contains("innodb_buffer_pool_size"), "low_memory = false : valeurs MySQL par défaut");
         assert!(s.contains("datadir=\"C:/astral-dev/data/mysql\""));
     }
 

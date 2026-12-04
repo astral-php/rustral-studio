@@ -21,6 +21,7 @@ export function initPages(toastFn) {
   $("settings-form").addEventListener("submit", save);
   $("settings-open").addEventListener("click", () => invoke("open_config").catch(toast));
   $("settings-restart").addEventListener("click", () => invoke("restart_app"));
+  $("security-restrict").addEventListener("click", restrictDataDir);
   $("update-check").addEventListener("click", checkUpdate);
   $("update-install").addEventListener("click", installUpdate);
 }
@@ -35,6 +36,7 @@ export function onLogsShown(shown) {
 export function onSettingsShown(shown) {
   if (!shown) return;
   loadSettings();
+  loadSecurity();
   const st = $("update-status");
   if (st.textContent.startsWith("Version installée")) T().app.getVersion().then((v) => { st.textContent = `Version installée : ${v}.`; }).catch(() => {});
 }
@@ -176,4 +178,37 @@ Les services sont arrêtés, Rustral Studio se ferme puis revient tout seul dans
     $("update-install").disabled = false;
     $("update-check").disabled = false;
   }
+}
+
+// ---------- Droits du dossier de données (ADR-023) ----------
+async function loadSecurity() {
+  const st = $("security-status"), btn = $("security-restrict");
+  btn.hidden = true;
+  st.className = "muted";
+  try {
+    const s = await invoke("data_dir_security");
+    if (s.restricted === true) {
+      st.textContent = `✓ Le dossier ${s.path} n'est accessible qu'à votre compte (et à SYSTEM et aux Administrateurs).`;
+    } else if (s.restricted === false) {
+      st.className = "flash warning";
+      st.textContent = `⚠ Le dossier ${s.path} est accessible aux autres comptes de cet ordinateur (lecture pour tous, modification pour les utilisateurs authentifiés) : projets, mot de passe Redis et programmes lancés par Rustral Studio y sont stockés.`;
+      btn.hidden = !s.can_restrict;
+    } else {
+      st.textContent = s.reason ? `Non applicable : ${s.reason}` : "État des droits inconnu.";
+    }
+  } catch (e) {
+    st.textContent = `État indisponible : ${typeof e === "string" ? e : (e?.message ?? JSON.stringify(e))}`;
+  }
+}
+
+async function restrictDataDir() {
+  if (!confirm("Restreindre l'accès au dossier de données à votre compte ?\n\nLes autres comptes Windows de cet ordinateur ne pourront plus le lire ni le modifier (SYSTEM et les Administrateurs gardent l'accès). Rustral Studio, vos services et vos projets continuent de fonctionner normalement avec votre compte.\n\nUn outil lancé sous un autre compte (service, IIS…) qui utiliserait ce dossier serait bloqué.")) return;
+  const btn = $("security-restrict");
+  btn.disabled = true;
+  try {
+    await invoke("restrict_data_dir");
+    toast("Dossier de données restreint à votre compte.", "success");
+  } catch (e) { toast(e); }
+  btn.disabled = false;
+  loadSecurity();
 }

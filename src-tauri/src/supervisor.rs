@@ -311,6 +311,11 @@ impl Supervisor {
 
     // ---------- état ----------
 
+    /// PID des processus lancés par cette session (id du service, PID) : diagnostic et mesures de ressources.
+    pub fn child_pids(&self) -> Vec<(&'static str, u32)> {
+        self.lock().children.iter().map(|(id, c)| (*id, c.id())).collect()
+    }
+
     pub fn statuses(&self) -> Vec<ServiceStatus> {
         // Sondes en parallèle : un port fermé coûte ~150 ms.
         let open: Vec<bool> = std::thread::scope(|sc| {
@@ -771,5 +776,78 @@ Invalid command 'Foo'
         assert!(c.contains("AH00526") && c.contains("Invalid command"), "{c}");
         assert_eq!(log_cause(&d.join("absent.log")), "");
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Mesures de la phase 8 (ignoré par défaut) : durée de démarrage de chaque service, mémoire de chaque arbre de
+    /// processus, arrêt sans orphelin. Racine de test `C:/rustral-p8-test` avec une jonction `bin` vers un `bin/` installé
+    /// (lecture seule) ; données, ports et configurations propres au test.
+    #[test]
+    #[ignore]
+    fn real_stack_startup_memory_and_clean_shutdown() {
+        use std::time::Instant;
+        let root = std::env::var("ASTRAL_TEST_ROOT").unwrap_or_else(|_| "C:/rustral-p8-test".into());
+        let mut cfg = Config::standalone(&root, false, |_| false);
+        cfg.web.port = 18181;
+        cfg.mysql.port = 13396;
+        cfg.redis.port = 16396;
+        cfg.mailpit.http = 18096;
+        cfg.mailpit.smtp = 11096;
+        cfg.adminer.port = 18097;
+        let paths = AppPaths::from_config(&cfg);
+        for d in [paths.www.clone(), paths.data.clone(), paths.logs(), paths.sites_enabled()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let sup = Supervisor::new(services::build(&cfg, &paths), paths.logs());
+        let ids: Vec<&'static str> = sup.statuses().iter().map(|s| s.id).collect();
+        let mut order: Vec<&'static str> = vec!["mysql", "redis"];
+        order.extend(ids.iter().copied().filter(|i| i.starts_with("php-")));
+        order.extend(["apache", "caddy", "mailpit", "adminer"].iter().copied().filter(|i| ids.contains(i)));
+        println!("== Démarrage (premier lancement d'un datadir MySQL neuf inclus)");
+        let t0 = Instant::now();
+        for id in &order {
+            let t = Instant::now();
+            let r = sup.start(id);
+            println!("  {id:<14} {:>6.1} s  {}", t.elapsed().as_secs_f32(), r.as_ref().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("ERREUR {e}")));
+            r.unwrap_or_else(|e| panic!("{id} : {e}"));
+        }
+        println!("  {:<14} {:>6.1} s", "TOTAL", t0.elapsed().as_secs_f32());
+        std::thread::sleep(Duration::from_secs(3));
+        // mémoire (jeu de travail) de chaque arbre de processus
+        let pids = sup.child_pids();
+        let list = pids.iter().map(|(_, p)| p.to_string()).collect::<Vec<_>>().join(",");
+        let script = format!(
+            "$all = Get-CimInstance Win32_Process; $by = @{{}}; foreach($p in $all){{ $by[[int]$p.ParentProcessId] += @($p) }}; \
+             function Tree($id){{ $s = 0; $n = 0; $stack = New-Object System.Collections.Stack; $stack.Push([int]$id); while($stack.Count){{ $c = $stack.Pop(); $q = $all | Where-Object {{ $_.ProcessId -eq $c }}; if($q){{ $s += [int64]$q.WorkingSetSize; $n++ }}; foreach($k in $by[$c]){{ $stack.Push([int]$k.ProcessId) }} }}; '{{0}} {{1}}' -f $s, $n }}; \
+             foreach($i in @({list})){{ '{{0}} {{1}}' -f $i, (Tree $i) }}"
+        );
+        let out = Command::new("powershell").args(["-NoProfile", "-Command", &script]).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        println!("== Mémoire (jeu de travail, arbre de processus)");
+        let mut total = 0u64;
+        for l in text.lines() {
+            let v: Vec<&str> = l.split_whitespace().collect();
+            if v.len() == 3 {
+                let pid: u32 = v[0].parse().unwrap_or(0);
+                let (bytes, n): (u64, u32) = (v[1].parse().unwrap_or(0), v[2].parse().unwrap_or(0));
+                let id = pids.iter().find(|(_, p)| *p == pid).map(|(i, _)| *i).unwrap_or("?");
+                println!("  {id:<14} {:>7.1} Mo  ({n} processus)", bytes as f64 / 1048576.0);
+                total += bytes;
+            }
+        }
+        println!("  {:<14} {:>7.1} Mo", "TOTAL", total as f64 / 1048576.0);
+        // arrêt propre : aucun processus ni port restant
+        let t = Instant::now();
+        let res = sup.stop_all();
+        println!("== Arrêt : {:.1} s", t.elapsed().as_secs_f32());
+        assert!(res.iter().all(|r| r.ok), "{res:?}");
+        std::thread::sleep(Duration::from_millis(1500));
+        for (id, pid) in &pids {
+            let alive = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().map(|o| String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())).unwrap_or(false);
+            assert!(!alive, "{id} (PID {pid}) tourne encore après l'arrêt");
+        }
+        for port in [cfg.web.port, cfg.mysql.port, cfg.redis.port, cfg.mailpit.http, cfg.adminer.port] {
+            assert!(!probe::port_open(port), "port {port} encore ouvert après l'arrêt");
+        }
+        println!("  aucun processus ni port restant");
     }
 }

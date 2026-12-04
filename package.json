@@ -1,6 +1,6 @@
 {
   "name": "rustral-studio",
-  "version": "0.9.3-dev",
+  "version": "0.9.5-dev",
   "private": true,
   "type": "module",
   "scripts": {

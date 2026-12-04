@@ -35,10 +35,13 @@ fn friendly(e: impl std::fmt::Display) -> AppError {
     AppError::Io(text)
 }
 
-/// Adresse de test : `RUSTRAL_UPDATE_ENDPOINT` remplace l'adresse de `tauri.conf.json` (la signature reste vérifiée).
+/// Adresse de test : `RUSTRAL_UPDATE_ENDPOINT` remplace l'adresse de `tauri.conf.json` **dans les builds de développement
+/// seulement** (la signature reste vérifiée dans tous les cas).
 fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, AppError> {
     let mut b = app.updater_builder();
-    if let Ok(url) = std::env::var("RUSTRAL_UPDATE_ENDPOINT") {
+    // Redirection de test : seulement dans les builds de développement (jamais dans l'application publiée).
+    let override_url = if cfg!(debug_assertions) { std::env::var("RUSTRAL_UPDATE_ENDPOINT").ok() } else { None };
+    if let Some(url) = override_url {
         let u = url.parse().map_err(|e| AppError::Config(format!("RUSTRAL_UPDATE_ENDPOINT invalide : {e}")))?;
         b = b.endpoints(vec![u]).map_err(friendly)?;
     }

@@ -7,6 +7,7 @@ pub(crate) mod logs;
 pub(crate) mod open;
 pub(crate) mod projects;
 pub(crate) mod redis;
+pub(crate) mod security;
 pub(crate) mod services;
 pub(crate) mod settings;
 

@@ -1,7 +1,7 @@
 # Rustral Studio
 
 ![Langage](https://img.shields.io/badge/langage-Rust-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-v0.9.3--dev-blue)
+![Version](https://img.shields.io/badge/version-v0.9.5--dev-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 [![Tests](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@
 
 - **Rôle :** démarrer et surveiller le serveur web (Apache et/ou Caddy), PHP, MySQL, Redis et Mailpit, créer des projets et les exposer en `.test` avec HTTPS local, et donner accès à leur base de données.
 - **Objectif :** offrir aux projets Astral PHP (starter, blog, forum, shop…) un environnement prêt à l'emploi, sans configuration manuelle, qui installe lui-même ses composants avec vérification d'intégrité.
-- **État :** version alpha (`0.9.3-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+- **État :** version alpha (`0.9.5-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
 
 ## Fonctionnalités disponibles
 
@@ -43,6 +43,7 @@
 - [x] Thèmes clair et sombre, navigation au clavier, messages typés (info, succès, avertissement, erreur)
 - [x] Mise à jour automatique signée (vérification, arrêt propre des services, relance)
 - [x] Installeur par utilisateur (sans droits administrateur), icône de zone de notification, instance unique
+- [x] Dossier de données réservé à votre compte (restriction automatique à la création, bouton dans Réglages pour une installation existante) ; MySQL à mémoire réduite
 
 ## Installation et configuration
 
@@ -77,6 +78,7 @@ workers = 2            # 1 à 8 processus par version
 
 [mysql]
 port = 3306
+low_memory = true      # mémoire réduite ; false = réglages MySQL par défaut
 
 [mailpit]
 smtp = 1025
@@ -89,6 +91,8 @@ port = 8090            # service local, lancé à la demande
 Aucun secret n'est stocké dans ce fichier (le mot de passe Redis est généré dans `data/secrets`). Les ports sont décalés automatiquement si un port standard est déjà pris (Laragon actif, par exemple).
 
 - **Base de données d'un projet :** SQLite par défaut ; « Créer une base MySQL » crée la base et un utilisateur au nom du projet (mot de passe aléatoire écrit uniquement dans le `.env` du projet, sauvegarde `.env.astral-dev.bak`).
+- **Sécurité du dossier de données :** il est réservé à votre compte, à SYSTEM et aux administrateurs ; pour une installation existante, **Réglages → Restreindre l'accès à mon compte**.
+- **MySQL :** mémoire réduite par défaut (`low_memory = true` dans `[mysql]` : sans schéma de performance, tampon InnoDB de 64 Mo) ; `false` rétablit les réglages MySQL par défaut.
 - **Mises à jour :** **Réglages → Vérifier les mises à jour**.
 - **Désinstallation :** *Paramètres Windows → Applications*. Les projets, les données et le bloc `# astral-dev begin … end` du fichier `hosts` sont conservés volontairement.
 

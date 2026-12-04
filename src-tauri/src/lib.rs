@@ -18,6 +18,7 @@ mod vhosts;
 mod watcher;
 mod paths;
 mod probe;
+mod secure;
 mod project_db;
 mod secrets;
 mod sites;
@@ -184,6 +185,8 @@ pub fn run() {
             commands::db::project_db_status,
             commands::db::create_mysql_db,
             commands::db::use_sqlite,
+            commands::security::data_dir_security,
+            commands::security::restrict_data_dir,
             commands::db::drop_mysql_db,
             commands::open::open_site,
             commands::open::open_folder,
