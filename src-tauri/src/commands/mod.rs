@@ -4,6 +4,7 @@ pub(crate) mod components;
 pub(crate) mod db;
 pub(crate) mod https;
 pub(crate) mod logs;
+pub(crate) mod mail;
 pub(crate) mod open;
 pub(crate) mod projects;
 pub(crate) mod redis;

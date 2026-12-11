@@ -17,6 +17,7 @@ mod provision;
 mod vhosts;
 mod watcher;
 mod paths;
+mod mail_setup;
 mod probe;
 mod secure;
 mod project_db;
@@ -185,6 +186,10 @@ pub fn run() {
             commands::db::project_db_status,
             commands::db::create_mysql_db,
             commands::db::use_sqlite,
+            commands::mail::mail_status,
+            commands::mail::mail_set_mailpit,
+            commands::mail::mail_restore,
+            commands::mail::mail_test,
             commands::security::data_dir_security,
             commands::security::restrict_data_dir,
             commands::db::drop_mysql_db,

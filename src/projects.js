@@ -215,6 +215,8 @@ function renderFiche() {
   $("fiche-options").replaceChildren(
     field("HTTPS", hb ?? el("span", "muted", p.vhost ? "mkcert non installé (page Composants)" : "Activez d'abord le projet")),
   );
+  const tip = httpsTip(p);
+  if (tip) { const f = el("span", "flash info", "ℹ " + tip); f.setAttribute("role", "status"); $("fiche-options").append(f); }
   // Console : outils sans argument en un clic ; la console elle-même reste en place
   $("fiche-console").hidden = !p.astral;
   if (p.astral && !$("fiche-quick").childElementCount) {
@@ -243,7 +245,72 @@ function renderFiche() {
   }
   foot.hidden = !foot.childElementCount;
   renderCache(p);
+  renderMail(p);
   renderDb(p);
+}
+
+// ---------- 0.9.6 : conseil HTTPS et section « Courrier » de la fiche (ADR-024) ----------
+// Conseil affiché quand un projet activé est en http : un navigateur le signale « Non sécurisé ».
+function httpsTip(p) {
+  if (!(p.vhost && p.hosts)) return null;
+  if (p.https) return caTrusted ? null : "HTTPS est configuré mais l'autorité locale n'est pas approuvée : approuvez-la (Composants → HTTPS local) pour supprimer l'avertissement du navigateur.";
+  if (!httpsAvailable) return "Ce site est en http : le navigateur le signale « Non sécurisé ». Installez mkcert (page Composants) puis activez HTTPS pour obtenir https://.";
+  if (!caTrusted) return "Ce site est en http : le navigateur le signale « Non sécurisé ». Approuvez l'autorité locale (Composants → HTTPS local), puis cliquez sur HTTPS.";
+  return "Ce site est en http : le navigateur le signale « Non sécurisé ». Cliquez sur HTTPS pour obtenir https://.";
+}
+
+async function renderMail(p) {
+  const sec = $("fiche-mail");
+  const name = p.name;
+  if (!p.astral) { sec.hidden = true; return; }
+  let s;
+  try { s = await invoke("mail_status", { project: name }); } catch (e) { sec.hidden = true; return; }
+  if (ficheName !== name) return;
+  if (!s.has_env) { sec.hidden = true; return; } // le .env se crée depuis la section Cache
+  sec.hidden = false;
+  const info = $("fiche-mail-info"), acts = $("fiche-mail-actions");
+  info.replaceChildren();
+  acts.replaceChildren();
+  const field = (label, ...nodes) => { const f = el("div", "fiche-field"); f.append(el("span", null, label), ...nodes); return f; };
+  const btn = (label, title, fn, cls = "btn small") => {
+    const b = el("button", cls, label);
+    if (title) b.title = title;
+    b.addEventListener("click", async () => { b.disabled = true; try { await fn(); } catch (e) { toast(e); } if (ficheName === name) renderMail(p); });
+    acts.append(b);
+    return b;
+  };
+  const flash = (kind, text) => { const f = el("span", "flash " + kind, (kind === "warning" ? "⚠ " : kind === "danger" ? "✕ " : "ℹ ") + text); f.setAttribute("role", kind === "info" ? "status" : "alert"); acts.append(f); };
+  const target = s.driver ? `${s.driver}${s.host ? ` → ${s.host}${s.port ? ":" + s.port : ""}` : ""}` : "non défini";
+  info.append(field("Courrier", el("span", "mono", target)));
+  if (!s.mailpit_installed) {
+    flash("warning", "Mailpit n'est pas installé (page Composants).");
+    return;
+  }
+  if (s.to_mailpit) {
+    info.append(field("Destination", el("span", "mono", `Mailpit (SMTP ${s.smtp_port})`)));
+    const t = btn("Envoyer un message de test", "Envoie un message à Mailpit puis ouvrez Mailpit pour le voir", async () => {
+      await invoke("mail_test", { project: name });
+      toast("Message de test envoyé à Mailpit : ouvrez Mailpit pour le voir.", "success");
+    });
+    const o = btn("Ouvrir Mailpit", "Ouvre l'interface de Mailpit", async () => { await invoke("open_mailpit"); });
+    btn("Rétablir l'ancien réglage", "Remet les valeurs MAIL_* d'origine dans le .env", async () => {
+      if (!confirm(`Rétablir l'ancien réglage du courrier de « ${name} » ?\n\nLes clés MAIL_* du .env reprennent leurs valeurs d'origine (sauvegarde .env.astral-dev.bak).`)) return;
+      await invoke("mail_restore", { project: name });
+      toast("Ancien réglage du courrier rétabli.", "success");
+    });
+    if (!s.mailpit_up) {
+      t.disabled = true;
+      o.disabled = true;
+      flash("warning", "Mailpit n'est pas démarré : démarrez-le (tableau de bord).");
+    }
+    return;
+  }
+  btn("Envoyer le courrier vers Mailpit", "Écrit MAIL_DRIVER=smtp, MAIL_HOST=127.0.0.1 et MAIL_PORT dans le .env pour que les courriers de ce projet arrivent dans Mailpit", async () => {
+    if (!confirm(`Envoyer le courrier de « ${name} » vers Mailpit ?\n\nLe .env est modifié : MAIL_DRIVER=smtp, MAIL_HOST=127.0.0.1, MAIL_PORT=${s.smtp_port}, identifiants et chiffrement vides (sauvegarde .env.astral-dev.bak). Les courriers de l'application ne partent plus vers un vrai serveur : ils arrivent dans Mailpit.`)) return;
+    await invoke("mail_set_mailpit", { project: name });
+    toast("Le courrier de ce projet arrive maintenant dans Mailpit.", "success");
+  }, "btn small primary");
+  flash("info", "Les courriers de ce projet n'arrivent pas dans Mailpit pour l'instant.");
 }
 
 // ---------- 0.9.3 : section « Cache » de la fiche (ADR-022) ----------
@@ -643,7 +710,8 @@ async function expose(name, domain) {
   if (!confirm(`Activer « ${domain} » ?\n\n• crée la configuration du serveur web (sans écraser l'existant)\n• ajoute ${domain} au fichier hosts : Windows va demander une autorisation administrateur (UAC).`)) return;
   try {
     const r = await invoke("expose_project", { name });
-    toast(`vhost : ${r.vhost} · hosts : ${r.hosts} · SSL : ${r.ssl}${r.restart_needed ? await restartApache() : ""}`, false);
+    const hint = r.ssl === "aucun" ? " · Astuce : installez mkcert (page Composants) pour obtenir https:// sans avertissement du navigateur." : r.ssl === "mkcert" && !caTrusted ? " · Astuce : approuvez l'autorité locale (Composants → HTTPS local) pour supprimer l'avertissement du navigateur." : "";
+    toast(`vhost : ${r.vhost} · hosts : ${r.hosts} · SSL : ${r.ssl}${r.restart_needed ? await restartApache() : ""}${hint}`, false);
     load();
   } catch (e) { toast(e); }
 }
