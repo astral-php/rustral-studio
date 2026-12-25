@@ -312,6 +312,7 @@ impl Supervisor {
     // ---------- état ----------
 
     /// PID des processus lancés par cette session (id du service, PID) : diagnostic et mesures de ressources.
+    #[cfg(test)]
     pub fn child_pids(&self) -> Vec<(&'static str, u32)> {
         self.lock().children.iter().map(|(id, c)| (*id, c.id())).collect()
     }

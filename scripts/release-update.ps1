@@ -26,10 +26,12 @@ $sig = "$setup.sig"
 if (-not (Test-Path -LiteralPath $setup) -or -not (Test-Path -LiteralPath $sig)) { throw "Artefacts introuvables : $setup(.sig)" }
 $dist = "dist/$version"
 New-Item -ItemType Directory -Force $dist | Out-Null
-Copy-Item -LiteralPath $setup, $sig -Destination $dist -Force
-$file = Split-Path $setup -Leaf
+# GitHub remplace les espaces des noms de fichiers par des points : on publie directement sous ce nom (sinon 404).
+$file = (Split-Path $setup -Leaf) -replace ' ', '.'
+Copy-Item -LiteralPath $setup -Destination "$dist/$file" -Force
+Copy-Item -LiteralPath $sig -Destination "$dist/$file.sig" -Force
 $tag = "v$version"
-$url = "https://github.com/$Repo/releases/download/$tag/" + [uri]::EscapeDataString($file)
+$url = "https://github.com/$Repo/releases/download/$tag/" + $file
 $latest = [ordered]@{
   version   = $version
   notes     = $Notes

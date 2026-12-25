@@ -1,7 +1,7 @@
 # Rustral Studio
 
 ![Langage](https://img.shields.io/badge/langage-Rust-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-v1.0.0--rc.1-blue)
+![Version](https://img.shields.io/badge/version-v1.0.0--rc.2-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 [![Tests](https://github.com/astral-php/rustral-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-php/rustral-studio/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@
 
 - **Rôle :** démarrer et surveiller le serveur web (Apache et/ou Caddy), PHP, MySQL, Redis et Mailpit, créer des projets et les exposer en `.test` avec HTTPS local, et donner accès à leur base de données.
 - **Objectif :** offrir aux projets Astral PHP (starter, blog, forum, shop…) un environnement prêt à l'emploi, sans configuration manuelle, qui installe lui-même ses composants avec vérification d'intégrité.
-- **État :** version candidate (`1.0.0-rc.1`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+- **État :** version candidate (`1.0.0-rc.2`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
 
 ## Fonctionnalités disponibles
 
