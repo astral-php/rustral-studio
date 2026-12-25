@@ -4,7 +4,7 @@ Ce guide complète le [README](../README.md) : installation pas à pas, premiers
 
 ## 1. Installation
 
-1. Téléchargez `Rustral Studio_<version>_x64-setup.exe` (page *Releases* du dépôt).
+1. Téléchargez `Rustral.Studio_<version>_x64-setup.exe` (page *Releases* du dépôt).
 2. Lancez-le. L'installation se fait **pour votre compte**, sans droits administrateur, dans `%LOCALAPPDATA%\Rustral Studio`.
 3. **Windows SmartScreen** peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat de code Windows (la signature est prévue après la 1.0). Cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. L'intégrité des mises à jour est, elle, vérifiée par une signature propre à l'application.
 4. Si l'ancien produit **astral-dev** est installé, l'installeur propose de le désinstaller : acceptez, vos projets et données sont conservés et réutilisés.

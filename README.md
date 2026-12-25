@@ -1,7 +1,7 @@
 # Rustral Studio
 
 ![Langage](https://img.shields.io/badge/langage-Rust-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-v1.0.0--rc.2-blue)
+![Version](https://img.shields.io/badge/version-v1.0.0-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 [![Tests](https://github.com/astral-php/rustral-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-php/rustral-studio/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@
 
 - **Rôle :** démarrer et surveiller le serveur web (Apache et/ou Caddy), PHP, MySQL, Redis et Mailpit, créer des projets et les exposer en `.test` avec HTTPS local, et donner accès à leur base de données.
 - **Objectif :** offrir aux projets Astral PHP (starter, blog, forum, shop…) un environnement prêt à l'emploi, sans configuration manuelle, qui installe lui-même ses composants avec vérification d'intégrité.
-- **État :** version candidate (`1.0.0-rc.2`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+- **État :** version stable (`1.0.0`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
 
 ## Fonctionnalités disponibles
 
@@ -42,7 +42,7 @@
 **Application**
 
 - [x] Thèmes clair et sombre, navigation au clavier, messages typés (info, succès, avertissement, erreur)
-- [x] Mise à jour automatique signée (vérification, arrêt propre des services, relance)
+- [x] Mise à jour automatique signée depuis les Releases GitHub (vérification, arrêt propre des services, relance)
 - [x] Installeur par utilisateur (sans droits administrateur), icône de zone de notification, instance unique
 - [x] Dossier de données réservé à votre compte (restriction automatique à la création, bouton dans Réglages pour une installation existante) ; MySQL à mémoire réduite
 
@@ -50,7 +50,7 @@
 
 ### Installation
 
-1. Télécharger `Rustral Studio_<version>_x64-setup.exe` (*Releases*) et le lancer : installation par utilisateur, sans droits administrateur. Si une ancienne installation « astral-dev » existe, l'installeur propose de la désinstaller (projets et données conservés).
+1. Télécharger `Rustral.Studio_<version>_x64-setup.exe` (*Releases*) et le lancer : installation par utilisateur, sans droits administrateur. Si une ancienne installation « astral-dev » existe, l'installeur propose de la désinstaller (projets et données conservés).
 2. Au premier lancement : **« Installer les composants (téléchargement) »** (ou « Importer depuis Laragon »). Les binaires sont installés dans le dossier `bin` du dossier de données.
 3. **Tout démarrer**, puis **Projets → Nouveau projet** et **Activer** (Windows demande une autorisation administrateur pour le fichier `hosts`).
 4. Pour une adresse en `https://`, installer **mkcert** depuis la page Composants puis approuver l'autorité locale sur demande.
@@ -114,11 +114,18 @@ Un installeur avec artefacts de mise à jour exige la clé de signature (jamais 
 
 ## Feuille de route
 
-- [ ] Vérification de non-régression rapide de la dernière phase livrée
-- [ ] Publication : clé de signature réelle des mises à jour, dépôt public `rustral-studio`, Releases
-- [ ] Stabilisation : régression complète sur machine propre et avec Laragon, performances, revue de sécurité, documentation finale
-- [ ] Gel des fonctionnalités, versions candidates `1.0.0-rc.N`, puis `1.0.0`
-- [ ] Après la 1.0.0 : accès distant (ngrok), système de workers, installation de projets Laravel et Symfony, signature de code Windows, intégration continue complète, import de l'autorité mkcert dans Firefox, outils supplémentaires (Memcached, Node, Git, Python, Go), interface en anglais, gestion du `php.ini` par version
+Après la 1.0.0 :
+
+- [ ] Accès distant à un projet (ngrok)
+- [ ] Système de workers (astral-worker)
+- [ ] Installation de projets Laravel et Symfony avec les mêmes fonctions que les projets Astral
+- [ ] Signature de code Windows
+- [ ] Intégration continue complète (publication automatique)
+- [ ] Import de l'autorité mkcert dans Firefox
+- [ ] Autres outils : Memcached, Node, Git, Python, Go
+- [ ] Interface en anglais
+- [ ] Gestion du `php.ini` par version
+- [ ] Pilotes de cache `database` (composant astral-cache) et Memcache
 
 ## Licence
 
