@@ -15,6 +15,8 @@ let data = null;
 let queue = [];
 let running = null; // { id, version }
 let installedSomething = false;
+let failures = []; // composants dont l'installation a échoué dans la file en cours
+let cancelled = false;
 // Adminer et son thème sont lus au lancement du service : aucun redémarrage de l'application n'est nécessaire.
 const NO_RESTART = ["adminer", "adminer-theme"];
 let restartWhenDone = false;
@@ -33,7 +35,7 @@ export function initComponents(toastFn, opts = {}) {
   toast = toastFn;
   log = opts.log ?? null;
   $("comp-recommended").addEventListener("click", () => installRecommended(false));
-  $("comp-cancel").addEventListener("click", () => invoke("cancel_install").catch(toast));
+  $("comp-cancel").addEventListener("click", () => { cancelled = true; queue = []; invoke("cancel_install").catch(toast); });
   $("comp-restart").addEventListener("click", () => invoke("restart_app"));
   $("https-uninstall-ca").addEventListener("click", async () => {
     if (!confirm("Retirer l'autorité locale mkcert de vos autorités racines Windows ?\n\nLes sites en https:// afficheront de nouveau un avertissement tant qu'elle n'est pas réinstallée. Windows peut demander une confirmation.")) return;
@@ -155,6 +157,8 @@ export async function installRecommended(restartAfter, onlyIds = null) {
 function start(items) {
   $("comp-log").textContent = "";
   installedSomething = false;
+  failures = [];
+  cancelled = false;
   queue = items.slice();
   next();
 }
@@ -171,9 +175,9 @@ function next() {
   invoke("install_component", running).catch((e) => {
     toast(e);
     say(`✗ ${running.id} ${running.version} : ${e?.message ?? e}`);
+    failures.push(running);
     running = null;
-    queue = [];
-    finish();
+    if (queue.length > 0) next(); else finish();
   });
   render();
 }
@@ -196,7 +200,10 @@ function done(p) {
   } else {
     say(`✗ ${p.id} ${p.version} : ${p.error}`);
     toast(p.error);
-    queue = []; // on s'arrête à la première erreur : rien n'est installé à moitié
+    failures.push({ id: p.id, version: p.version });
+    // Un échec n'interrompt plus la file (chaque installation est atomique : rien n'est installé à moitié) ;
+    // seule l'annulation par l'utilisateur l'arrête.
+    if (cancelled) queue = [];
   }
   running = null;
   if (queue.length > 0) { next(); } else { finish(); }
@@ -205,6 +212,23 @@ function done(p) {
 async function finish() {
   $("comp-progress").hidden = true;
   $("comp-cancel").hidden = true;
+  if (failures.length) {
+    say(`✗ ${failures.length} composant(s) non installé(s) : ${failures.map((f) => f.id).join(", ")}. Les autres sont installés ; vous pouvez réessayer depuis cette page.`);
+    // Apache indisponible : repli sur Caddy pour que l'application reste utilisable (ADR-025)
+    if (failures.some((f) => f.id === "apache")) {
+      try {
+        const r = await invoke("use_caddy_fallback");
+        if (r.switched) {
+          installedSomething = true; // le redémarrage applique le nouveau mode
+          say("↪ Apache n'a pas pu être installé : Rustral Studio utilisera Caddy comme serveur web (mode enregistré). Vous pourrez réinstaller Apache plus tard (Composants) et le choisir dans Réglages.");
+          toast("Apache indisponible : Caddy sera utilisé comme serveur web.", "warning");
+        } else {
+          say(`Repli sur Caddy impossible : ${r.reason}.`);
+        }
+      } catch (e) { say(`Repli sur Caddy impossible : ${e?.message ?? e}`); }
+    }
+  }
+  failures = [];
   await refresh();
   loadHttps();
   if (installedSomething) {

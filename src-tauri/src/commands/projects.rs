@@ -31,6 +31,71 @@ pub(crate) struct UnexposeResult {
 
 /// Retire l'exposition d'un projet (vhost, certificat mkcert, ligne hosts du bloc astral-dev).
 /// Les fichiers du projet ne sont supprimés que si `delete_files` est vrai (case cochée + nom retapé côté interface).
+/// Retire des domaines du fichier hosts (un seul UAC) ; « retiré » ou « absent ».
+fn remove_hosts(c: &Ctx, domains: &[String]) -> Result<&'static str, AppError> {
+    let hosts_path = hosts::hosts_path();
+    let text = String::from_utf8(std::fs::read(&hosts_path)?).map_err(|_| AppError::Io("hosts non UTF-8 : modification refusée".into()))?;
+    let refs: Vec<&str> = domains.iter().map(String::as_str).collect();
+    match hosts::remove_domains(&text, &refs) {
+        None => Ok("absent"),
+        Some(new_text) => {
+            hosts::apply_elevated(text.as_bytes(), &new_text, &c.paths.data.join("tmp"), &refs, false)?;
+            Ok("retiré")
+        }
+    }
+}
+
+/// Retire la configuration du serveur web, l'entrée de `sites.toml` et le certificat d'un domaine ; `true` si un fichier a été supprimé.
+fn remove_site_config(c: &Ctx, domain: &str) -> Result<bool, AppError> {
+    let engine = engines::from_config(&c.cfg)?;
+    let ectx = engines::EngineCtx { cfg: &c.cfg, paths: &c.paths };
+    let removed = engine.remove_site(&ectx, domain)?;
+    engines::update_sites(&ectx, engine.as_ref(), |s| { s.remove(domain); }, &engines::ApplyOpts::default())?;
+    let (crt, key) = mkcert::cert_paths(&c.paths.ssl_dir(), domain);
+    for f in [crt, key] {
+        let _ = std::fs::remove_file(f);
+    }
+    Ok(removed)
+}
+
+/// Sites activés (`sites.toml`) ou lignes `hosts` dont le dossier de projet n'existe plus (supprimé à la main).
+fn orphan_domains(c: &Ctx) -> Vec<String> {
+    if !c.paths.standalone {
+        return vec![];
+    }
+    let hosts_text = std::fs::read_to_string(hosts::hosts_path()).unwrap_or_default();
+    let mut all = hosts::block_domains(&hosts_text);
+    if let Ok(s) = sites::Sites::load_or_migrate(&c.paths, &c.cfg.web.tld) {
+        all.extend(s.sites.iter().map(|x| x.domain.clone()));
+    }
+    projects::orphans(&c.paths.www, &c.cfg.web.tld, &all)
+}
+
+#[tauri::command]
+pub(crate) async fn list_orphans(ctx: State<'_, Arc<Ctx>>) -> Result<Vec<String>, AppError> {
+    let c = ctx.inner().clone();
+    blocking(move || Ok(orphan_domains(&c))).await
+}
+
+/// Nettoie les sites sans dossier de projet (la liste est recalculée ici : rien ne vient de l'interface).
+#[tauri::command]
+pub(crate) async fn clean_orphans(ctx: State<'_, Arc<Ctx>>) -> Result<serde_json::Value, AppError> {
+    let c = ctx.inner().clone();
+    blocking(move || {
+        let domains = orphan_domains(&c);
+        if domains.is_empty() {
+            return Ok(serde_json::json!({ "removed": 0, "restart_needed": false }));
+        }
+        remove_hosts(&c, &domains)?;
+        let mut restart = false;
+        for d in &domains {
+            restart |= remove_site_config(&c, d)?;
+        }
+        Ok(serde_json::json!({ "removed": domains.len(), "restart_needed": restart }))
+    })
+    .await
+}
+
 #[tauri::command]
 pub(crate) async fn unexpose_project(ctx: State<'_, Arc<Ctx>>, name: String, delete_files: Option<bool>) -> Result<UnexposeResult, AppError> {
     let c = ctx.inner().clone();
@@ -42,24 +107,10 @@ pub(crate) async fn unexpose_project(ctx: State<'_, Arc<Ctx>>, name: String, del
             return Err(AppError::Config("nom de projet invalide".into()));
         }
         let domain = format!("{name}.{}", c.cfg.web.tld);
-        let engine = engines::from_config(&c.cfg)?;
-        let ectx = engines::EngineCtx { cfg: &c.cfg, paths: &c.paths };
-        let removed = engine.remove_site(&ectx, &domain)?;
-        engines::update_sites(&ectx, engine.as_ref(), |s| { s.remove(&domain); }, &engines::ApplyOpts::default())?;
+        // hosts d'abord : si l'autorisation administrateur est refusée, rien d'autre n'est modifié
+        let hosts_state = remove_hosts(&c, &[domain.clone()])?;
+        let removed = remove_site_config(&c, &domain)?;
         let vhost = if removed { "supprimé" } else { "absent" };
-        let (crt, key) = mkcert::cert_paths(&c.paths.ssl_dir(), &domain);
-        for f in [crt, key] {
-            let _ = std::fs::remove_file(f);
-        }
-        let hosts_path = hosts::hosts_path();
-        let text = String::from_utf8(std::fs::read(&hosts_path)?).map_err(|_| AppError::Io("hosts non UTF-8 : modification refusée".into()))?;
-        let hosts_state = match hosts::remove_domains(&text, &[domain.as_str()]) {
-            None => "absent",
-            Some(new_text) => {
-                hosts::apply_elevated(text.as_bytes(), &new_text, &c.paths.data.join("tmp"), &[domain.as_str()], false)?;
-                "retiré"
-            }
-        };
         let files = if delete_files.unwrap_or(false) {
             let dir = projects::project_dir(&c.paths.www, &name)?;
             if dir == c.paths.www || !dir.starts_with(&c.paths.www) {

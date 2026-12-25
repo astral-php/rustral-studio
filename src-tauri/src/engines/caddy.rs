@@ -42,10 +42,11 @@ pub fn env(paths: &AppPaths) -> Vec<(String, String)> {
 pub fn main_caddyfile(cfg: &Config, paths: &AppPaths) -> String {
     let d = caddy_dir(paths);
     format!(
-        "# Généré par astral-dev — ne pas modifier : mettez vos réglages dans custom/*.caddy\n{{\n    admin 127.0.0.1:{admin}\n    default_bind 127.0.0.1\n    skip_install_trust\n    auto_https disable_redirects\n    servers {{\n        protocols h1 h2\n    }}\n}}\n\nimport {sites}/*.caddy\nimport {custom}/*.caddy\n",
+        "# Généré par astral-dev — ne pas modifier : mettez vos réglages dans custom/*.caddy\n{{\n    admin 127.0.0.1:{admin}\n    default_bind 127.0.0.1\n    skip_install_trust\n    auto_https disable_redirects\n    servers {{\n        protocols h1 h2\n    }}\n}}\n\n# Sans aucun site, Caddy n'ouvrirait aucun port (le démarrage échouerait) : adresse locale par défaut.\nhttp://127.0.0.1:{port} {{\n    respond \"Rustral Studio : aucun site a cette adresse, activez un projet.\" 404\n}}\n\nimport {sites}/*.caddy\nimport {custom}/*.caddy\n",
         admin = cfg.web.caddy_admin_port,
         sites = slash(&d.join("sites")),
         custom = slash(&d.join("custom")),
+        port = cfg.web.port,
     )
 }
 
@@ -340,6 +341,8 @@ mod tests {
         assert!(t.contains("admin 127.0.0.1:2019") && t.contains("skip_install_trust") && t.contains("auto_https disable_redirects"));
         assert!(!t.contains("local_certs"));
         assert!(t.contains("import C:/rustral/data/caddy/sites/*.caddy") && t.contains("/custom/*.caddy"));
+        // toujours un site à servir : sans lui, aucun port ouvert et « délai dépassé » au démarrage (retour T217)
+        assert!(t.contains("http://127.0.0.1:80 {\n    respond "), "{t}");
     }
 
     #[test]

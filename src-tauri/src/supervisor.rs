@@ -850,4 +850,52 @@ Invalid command 'Foo'
         }
         println!("  aucun processus ni port restant");
     }
+
+    /// Réel (ignoré par défaut) : les deux défauts de la 0.9.8. (1) Caddy sans aucun site doit démarrer ; (2) Apache lancé
+    /// après la création d'un certificat (spécification calculée avant) écoute en HTTPS. Racine `C:/rustral-p9-test`
+    /// avec jonction `bin` vers un `bin/` installé (lecture seule) ; certificat d'essai par openssl.
+    #[test]
+    #[ignore]
+    fn real_caddy_without_site_starts_and_apache_picks_up_a_later_certificate() {
+        let root = std::env::var("ASTRAL_TEST_ROOT").unwrap_or_else(|_| "C:/rustral-p9-test".into());
+        let openssl = std::env::var("ASTRAL_TEST_OPENSSL").unwrap_or_else(|_| "D:/laragon/bin/git/usr/bin/openssl.exe".into());
+        let mut cfg = Config::standalone(&root, false, |_| false);
+        cfg.web.port = 18196;
+        cfg.web.ssl_port = 18446;
+        cfg.web.caddy_admin_port = 18029;
+        cfg.adminer.port = 18197;
+        let _ = std::fs::remove_dir_all(format!("{root}/etc"));
+        let _ = std::fs::remove_dir_all(format!("{root}/data"));
+        // Caddy seul, sans aucun site
+        cfg.web.mode = "caddy".into();
+        let paths = AppPaths::from_config(&cfg);
+        std::fs::create_dir_all(paths.logs()).unwrap();
+        let sup = Supervisor::new(services::build(&cfg, &paths), paths.logs());
+        sup.start("caddy").unwrap_or_else(|e| panic!("Caddy sans site : {e}"));
+        assert!(probe::port_open(cfg.web.port));
+        sup.stop("caddy").unwrap();
+        // Apache seul : la spécification est construite AVANT que le certificat existe
+        cfg.web.mode = "apache".into();
+        let paths = AppPaths::from_config(&cfg);
+        let sup = Supervisor::new(services::build(&cfg, &paths), paths.logs());
+        std::fs::create_dir_all(paths.ssl_dir()).unwrap();
+        let (crt, key) = crate::mkcert::cert_paths(&paths.ssl_dir(), "demo.test");
+        let out = std::process::Command::new(&openssl)
+            .args(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=demo.test", "-keyout"])
+            .arg(&key)
+            .arg("-out")
+            .arg(&crt)
+            .output()
+            .expect("openssl");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let public = paths.www.join("demo").join("public");
+        std::fs::create_dir_all(&public).unwrap();
+        std::fs::write(public.join("index.php"), "ok").unwrap();
+        crate::vhosts::ensure(&paths.sites_enabled(), "demo.test", &public, &paths.ssl_dir(), None, cfg.web.port, cfg.ssl_port()).unwrap();
+        sup.start("apache").unwrap_or_else(|e| panic!("Apache : {e}"));
+        std::thread::sleep(Duration::from_millis(500));
+        let https = probe::port_open(cfg.ssl_port());
+        sup.stop("apache").unwrap();
+        assert!(https, "le port HTTPS est ouvert dès ce démarrage, sans relancer l'application");
+    }
 }

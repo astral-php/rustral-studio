@@ -22,6 +22,8 @@ jobs:
         run: npm ci
       - name: Contrôle de syntaxe JavaScript
         run: npm run check
+      - name: Tests JavaScript (couleurs ANSI)
+        run: npm run test:js
       - name: Tests Rust
         working-directory: src-tauri
         run: cargo test --lib

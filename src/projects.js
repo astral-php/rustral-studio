@@ -1,5 +1,6 @@
 // Page Projets : liste, création (Composer), console Astral (liste blanche), exposition .local.
 // Contenu affiché via textContent uniquement.
+import { appendAnsi } from "./ansi.js";
 const T = () => window.__TAURI__;
 const invoke = (c, a) => T().core.invoke(c, a);
 const $ = (id) => document.getElementById(id);
@@ -36,6 +37,7 @@ let lastPhp = { installed: [], default: null, standalone: false, web_mode: "apac
 export function initProjects(toastFn) {
   toast = toastFn;
   $("projects-refresh").addEventListener("click", load);
+  $("orphans-clean").addEventListener("click", cleanOrphans);
   $("project-new").addEventListener("click", openNew);
   $("projects-www").addEventListener("click", () => invoke("open_folder", { target: "www" }).catch(toast));
   $("fiche-close").addEventListener("click", () => $("fiche").close());
@@ -71,10 +73,8 @@ export function initProjects(toastFn) {
   });
   T().event.listen("console-line", (e) => {
     if (e.payload.job !== currentJob) return;
-    const out = cu("out");
-    out.textContent += (e.payload.stderr ? "! " : "") + e.payload.line + "\n";
-    if (out.textContent.length > 400000) out.textContent = out.textContent.slice(-300000);
-    out.scrollTop = out.scrollHeight;
+    // couleurs ANSI de la console Astral rendues comme dans un terminal (nœuds texte et <span>, jamais innerHTML)
+    appendAnsi(cu("out"), (e.payload.stderr ? "! " : "") + e.payload.line + "\n");
   });
   T().event.listen("console-done", (e) => {
     if (e.payload.job !== currentJob) return;
@@ -160,6 +160,26 @@ async function load() {
       body.append(tr);
     }
     if (ficheName && $("fiche").open) renderFiche();
+    loadOrphans();
+  } catch (e) { toast(e); }
+}
+
+// Sites activés ou lignes du fichier hosts dont le dossier de projet a disparu (supprimé à la main).
+let orphanList = [];
+async function loadOrphans() {
+  const box = $("projects-orphans");
+  try { orphanList = (await invoke("list_orphans")) ?? []; } catch (e) { orphanList = []; }
+  box.hidden = orphanList.length === 0;
+  $("orphans-text").textContent = orphanList.length ? `⚠ ${orphanList.length} site(s) sans dossier de projet : ${orphanList.join(", ")}` : "";
+}
+
+async function cleanOrphans() {
+  if (!confirm(`Nettoyer ${orphanList.join(", ")} ?\n\nLa configuration du serveur web, le certificat et la ligne du fichier hosts sont retirés (autorisation administrateur demandée). Aucun dossier n'est supprimé.`)) return;
+  try {
+    const r = await invoke("clean_orphans");
+    if (r.restart_needed) await restartApache();
+    toast(`${r.removed} site(s) sans dossier retiré(s).`, "success");
+    load();
   } catch (e) { toast(e); }
 }
 
@@ -697,12 +717,7 @@ async function enableHttps(name) {
   try {
     const r = await invoke("enable_https", { name });
     const warn = r.ca_trusted ? "" : " (autorité mkcert non approuvée : voir la page Composants)";
-    if (r.app_restart_needed) {
-      if (confirm(`HTTPS prêt pour « ${name} » : ${r.url}${warn}\n\nUn redémarrage de Rustral Studio est nécessaire pour ouvrir le port HTTPS. Redémarrer maintenant ?`)) await invoke("restart_app");
-      else toast(`HTTPS configuré : ${r.url} — redémarrez Rustral Studio pour l'activer${warn}`, "warning");
-    } else {
-      toast(`HTTPS : ${r.url}${warn}${await restartApache()}`, false);
-    }
+    toast(`HTTPS : ${r.url}${warn}${await restartApache()}`, false);
   } catch (e) { toast(e); }
 }
 

@@ -1,7 +1,7 @@
 # Rustral Studio
 
 ![Langage](https://img.shields.io/badge/langage-Rust-orange?logo=rust)
-![Version](https://img.shields.io/badge/version-v0.9.6--dev-blue)
+![Version](https://img.shields.io/badge/version-v0.9.9--dev-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
 [![Tests](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml/badge.svg)](https://github.com/astral-php/astral-dev/actions/workflows/ci.yml)
 
@@ -11,7 +11,7 @@
 
 - **Rôle :** démarrer et surveiller le serveur web (Apache et/ou Caddy), PHP, MySQL, Redis et Mailpit, créer des projets et les exposer en `.test` avec HTTPS local, et donner accès à leur base de données.
 - **Objectif :** offrir aux projets Astral PHP (starter, blog, forum, shop…) un environnement prêt à l'emploi, sans configuration manuelle, qui installe lui-même ses composants avec vérification d'intégrité.
-- **État :** version alpha (`0.9.6-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
+- **État :** version alpha (`0.9.9-dev`). L'installeur n'est pas signé par un certificat de code Windows : SmartScreen peut afficher un avertissement (« Informations complémentaires » puis « Exécuter quand même »).
 
 ## Fonctionnalités disponibles
 
@@ -23,14 +23,14 @@
 - [x] Serveur web au choix : Apache, Caddy, ou Caddy en façade d'Apache (`.htaccess`), avec un serveur par projet dans ce dernier mode et rechargement à chaud avec Caddy
 - [x] PHP NTS en FastCGI : pool de 1 à 8 processus par version, une version de PHP par projet
 - [x] HTTPS local par projet (mkcert), mêmes certificats pour Apache et Caddy
-- [x] Installation de composants : catalogue, liste blanche de domaines, SHA-256 vérifié, installation atomique ; import depuis Laragon
+- [x] Installation de composants : catalogue, liste blanche de domaines, SHA-256 vérifié, installation atomique ; Apache à jour (dernier build, somme officielle) ; un échec n'arrête pas les autres composants (repli sur Caddy si Apache est indisponible) ; import depuis Laragon
 - [x] Mode autonome (sans Laragon) et cohabitation avec Laragon
 
 **Projets et outils**
 
 - [x] Création de projets (Composer) ou projet PHP vide ; activation en `.test` ; retrait
 - [x] Fiche projet : adresse, serveur, version de PHP, HTTPS, cache, console Astral, dossier
-- [x] Console Astral (commandes autorisées : migrations, cache, génération de modèles, DAO, contrôleurs et migrations, aide de chaque commande)
+- [x] Console Astral (commandes autorisées : migrations, cache, génération de modèles, DAO, contrôleurs et migrations, aide de chaque commande) avec les couleurs du terminal
 - [x] Cache des projets (astral-cache) : installation complète (provider et `.env`, pilote fichiers par défaut), choix du pilote dans la fiche (fichiers, mémoire, Redis), test du cache
 - [x] Explorateur Redis (statistiques, clés, console en lecture seule par défaut)
 - [x] Mailpit en un clic (navigateur ou fenêtre dédiée) ; tableau de bord avec la topologie réelle
@@ -54,6 +54,8 @@
 2. Au premier lancement : **« Installer les composants (téléchargement) »** (ou « Importer depuis Laragon »). Les binaires sont installés dans le dossier `bin` du dossier de données.
 3. **Tout démarrer**, puis **Projets → Nouveau projet** et **Activer** (Windows demande une autorisation administrateur pour le fichier `hosts`).
 4. Pour une adresse en `https://`, installer **mkcert** depuis la page Composants puis approuver l'autorité locale sur demande.
+
+Guide complet (premiers pas, HTTPS, sauvegarde et restauration des données, désinstallation, dépannage) : [`docs/GUIDE.md`](docs/GUIDE.md).
 
 ### Données et configuration
 

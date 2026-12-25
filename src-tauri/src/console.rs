@@ -48,29 +48,6 @@ pub fn check_args(args: &[String]) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Retire les séquences d'échappement ANSI (couleurs, gras : `ESC [ … lettre`) : la console Astral les émet même avec
-/// `--no-ansi` (option annoncée mais sans effet), et la zone de sortie de l'interface n'est pas un terminal.
-pub fn strip_ansi(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut it = s.chars().peekable();
-    while let Some(c) = it.next() {
-        if c == '\u{1b}' {
-            if it.peek() == Some(&'[') {
-                it.next();
-                // paramètres (chiffres, `;`, `?`…) puis un octet final `@` à `~`
-                for n in it.by_ref() {
-                    if ('@'..='~').contains(&n) {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
-
 pub fn pump<R: Read + Send + 'static>(r: R, err: bool, tx: mpsc::Sender<(bool, String)>) {
     std::thread::spawn(move || {
         let mut br = BufReader::new(r);
@@ -80,7 +57,7 @@ pub fn pump<R: Read + Send + 'static>(r: R, err: bool, tx: mpsc::Sender<(bool, S
             match br.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    let line = strip_ansi(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']));
+                    let line = String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string();
                     if tx.send((err, line)).is_err() {
                         break;
                     }
@@ -165,15 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn ansi_sequences_are_stripped_from_console_output() {
-        assert_eq!(strip_ansi("\u{1b}[36mmigrate\u{1b}[0m — Exécute"), "migrate — Exécute");
-        assert_eq!(strip_ansi("\u{1b}[1m| Migration  |\u{1b}[0m"), "| Migration  |");
-        assert_eq!(strip_ansi("a \u{1b}[33;1mphp astral\u{1b}[0m <commande> \u{1b}[33m--help\u{1b}[0m"), "a php astral <commande> --help");
-        assert_eq!(strip_ansi("texte sans couleur é"), "texte sans couleur é");
-        assert_eq!(strip_ansi("fin tronquée \u{1b}[3"), "fin tronquée ");
-    }
-
-    #[test]
     fn streams_output_and_exit_code() {
         let mut lines = vec![];
         let code = run(
@@ -200,7 +168,6 @@ mod tests {
         let code = run(&php, &a(&["bin/console", "list"]), &paths.www.join("astral-starter"), paths.active_php().as_deref(), |_, l| out.push(l)).unwrap();
         assert_eq!(code, 0, "{out:?}");
         assert!(out.iter().any(|l| l.contains("migrate")), "{out:?}");
-        assert!(out.iter().all(|l| !l.contains('\u{1b}')), "séquences ANSI dans la sortie : {out:?}");
     }
 
     /// Réel + réseau (Packagist) : crée astral-starter dans un dossier temporaire.

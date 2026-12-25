@@ -128,6 +128,22 @@ pub fn remove_domains(text: &str, domains: &[&str]) -> Option<String> {
     changed.then_some(cur)
 }
 
+/// Domaines du bloc balisé `# astral-dev begin … end` (ceux que l'application a ajoutés).
+pub fn block_domains(text: &str) -> Vec<String> {
+    let mut inside = false;
+    let mut out = vec![];
+    for l in text.lines().map(str::trim) {
+        if l == BEGIN {
+            inside = true;
+        } else if l == END {
+            inside = false;
+        } else if inside && !l.starts_with('#') {
+            out.extend(l.split_whitespace().skip(1).filter(|d| valid_domain(d)).map(str::to_string));
+        }
+    }
+    out
+}
+
 // ---------- élévation (ADR-018) ----------
 
 /// Codes de sortie du script élevé (en plus de 0 = succès et 1 = erreur PowerShell ou UAC refusé).
@@ -485,5 +501,12 @@ mod elevation_tests {
         assert_eq!(code, Some(0));
         assert_eq!(std::fs::read(&hosts).unwrap(), newb);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn block_domains_lists_only_our_block() {
+        let text = "127.0.0.1 autre.local\r\n# astral-dev begin\r\n127.0.0.1 a.test\r\n# commentaire\r\n127.0.0.1 b.test\r\n# astral-dev end\r\n127.0.0.1 c.test\r\n";
+        assert_eq!(block_domains(text), ["a.test", "b.test"]);
+        assert!(block_domains("127.0.0.1 a.test\n").is_empty());
     }
 }

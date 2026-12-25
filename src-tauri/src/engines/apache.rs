@@ -45,6 +45,22 @@ fn run_httpd(program: &Path, dir: &Path, conf: &Path, extra: &[&str]) -> Result<
     Ok((out.status.success(), text))
 }
 
+/// (Ré)écrit `httpd.conf` d'après l'état COURANT (certificats, workers PHP) : sans cela, un certificat créé après le
+/// lancement de l'application (activation d'un premier site en HTTPS) ne donnait aucun `Listen` HTTPS et le site restait
+/// injoignable jusqu'au redémarrage complet (retour T215).
+pub(super) fn write_httpd_conf(cfg: &crate::config::Config, paths: &crate::paths::AppPaths) -> Result<(), AppError> {
+    if !paths.standalone {
+        return Ok(());
+    }
+    let Ok((dir, _)) = exe(paths.latest_in("apache"), "bin/httpd.exe", "Apache") else { return Ok(()) };
+    let conf = paths.httpd_conf();
+    if let Some(d) = conf.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    std::fs::write(&conf, crate::provision::httpd_conf_text(cfg, paths, &dir, &crate::php_pool::pools(cfg, paths)))?;
+    Ok(())
+}
+
 impl WebEngine for ApacheEngine {
     fn id(&self) -> &'static str {
         "apache"
@@ -68,12 +84,13 @@ impl WebEngine for ApacheEngine {
         let launch = exe(paths.latest_in("apache"), "bin/httpd.exe", "Apache").map(|(dir, program)| {
             if paths.standalone {
                 let conf = paths.httpd_conf();
-                let text = crate::provision::httpd_conf_text(cfg, paths, &dir, &crate::php_pool::pools(cfg, paths));
                 Launch {
                     args: vec!["-d".into(), slash(&dir), "-f".into(), slash(&conf)],
                     cwd: dir,
                     program,
-                    write_files: vec![(conf, text), (paths.data.join("run").join(".keep"), String::new())],
+                    // httpd.conf est écrit par le contrôle de pré-lancement, à chaque démarrage (certificats créés depuis
+                    // le lancement de l'application : `Listen` HTTPS), et non figé ici.
+                    write_files: vec![(paths.data.join("run").join(".keep"), String::new())],
                     init: None, env: vec![],
                 }
             } else {
@@ -83,6 +100,7 @@ impl WebEngine for ApacheEngine {
         // `httpd -t` avant chaque démarrage : la cause exacte d'une configuration invalide s'affiche dans l'interface.
         let (pf_cfg, pf_paths) = (cfg.clone(), paths.clone());
         let preflight: crate::services::Preflight = std::sync::Arc::new(move || {
+            write_httpd_conf(&pf_cfg, &pf_paths).map_err(|e| e.to_string())?;
             ApacheEngine
                 .validate(&EngineCtx { cfg: &pf_cfg, paths: &pf_paths })
                 .map(|_| ())
@@ -237,10 +255,18 @@ mod tests {
         let l = ApacheEngine.service_spec(&EngineCtx { cfg: &cfg, paths: &paths }).launch.unwrap();
         let dir = httpd.parent().unwrap().parent().unwrap().to_path_buf();
         assert_eq!(l.args, vec!["-d".to_string(), slash(&dir), "-f".to_string(), slash(&paths.httpd_conf())]);
-        assert_eq!(l.write_files.len(), 2);
-        assert_eq!(l.write_files[0].0, paths.httpd_conf());
-        assert_eq!(l.write_files[0].1, crate::provision::httpd_conf_text(&cfg, &paths, &dir, &crate::php_pool::pools(&cfg, &paths)));
-        assert_eq!(l.write_files[1].0, paths.data.join("run").join(".keep"));
+        // httpd.conf n'est plus figé au lancement de l'application : il est écrit avant chaque démarrage du service
+        assert_eq!(l.write_files.len(), 1);
+        assert_eq!(l.write_files[0].0, paths.data.join("run").join(".keep"));
+        write_httpd_conf(&cfg, &paths).unwrap();
+        assert_eq!(std::fs::read_to_string(paths.httpd_conf()).unwrap(), crate::provision::httpd_conf_text(&cfg, &paths, &dir, &crate::php_pool::pools(&cfg, &paths)));
+        // retour T215 : un certificat créé APRÈS le lancement (activation du premier site) ouvre bien le port HTTPS
+        let listen = format!("Listen 127.0.0.1:{}\n", cfg.ssl_port());
+        assert!(!std::fs::read_to_string(paths.httpd_conf()).unwrap().contains(&listen), "aucun certificat : pas de port HTTPS");
+        std::fs::create_dir_all(paths.ssl_dir()).unwrap();
+        std::fs::write(paths.ssl_dir().join("demo.test-key.pem"), "x").unwrap();
+        write_httpd_conf(&cfg, &paths).unwrap();
+        assert!(std::fs::read_to_string(paths.httpd_conf()).unwrap().contains(&listen), "le démarrage suivant écoute en HTTPS");
         std::fs::remove_dir_all(&t).unwrap();
     }
 

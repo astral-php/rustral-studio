@@ -229,3 +229,68 @@ pub(crate) fn open_config() -> Result<(), AppError> {
 pub(crate) fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
+
+/// Texte de configuration passé en mode Caddy (validé) ; refus si le serveur web n'est pas Apache seul.
+pub(crate) fn caddy_fallback_text(text: &str) -> Result<String, AppError> {
+    let current = config::Config::parse(text)?;
+    if current.web.mode != "apache" {
+        return Err(AppError::NotStartable(format!("le serveur web est déjà « {} »", current.web.mode)));
+    }
+    let patched = config::Config::patch_toml(text, &[("web", "mode", "\"caddy\"".to_string())]);
+    config::Config::parse(&patched)?; // le résultat doit rester une configuration valide
+    Ok(patched)
+}
+
+/// Repli quand Apache n'a pas pu être installé : si Caddy l'est, le mode du serveur web devient `caddy` (sauvegarde du
+/// fichier de configuration) ; le redémarrage de l'application l'applique. Renvoie `{ switched, reason }`.
+#[tauri::command]
+pub(crate) async fn use_caddy_fallback(ctx: State<'_, Arc<Ctx>>) -> Result<serde_json::Value, AppError> {
+    let c = ctx.inner().clone();
+    blocking(move || {
+        let no = |why: &str| Ok(serde_json::json!({ "switched": false, "reason": why }));
+        if !c.paths.standalone {
+            return no("mode Laragon : le serveur web est celui de Laragon");
+        }
+        let has = |name: &str, rel: &str| c.paths.latest_in(name).map_or(false, |d| d.join(rel).is_file());
+        if has("apache", "bin/httpd.exe") {
+            return no("Apache est installé");
+        }
+        if !has("caddy", "caddy.exe") {
+            return no("Caddy n'est pas installé non plus : réinstallez Apache ou Caddy depuis la page Composants");
+        }
+        let file = config::Config::find_file().ok_or_else(|| AppError::Io("fichier de configuration introuvable".into()))?;
+        let text = std::fs::read_to_string(&file)?;
+        let patched = match caddy_fallback_text(&text) {
+            Ok(t) => t,
+            Err(AppError::NotStartable(why)) => return no(&why),
+            Err(e) => return Err(e),
+        };
+        let bak = file.with_extension("toml.bak");
+        if !bak.exists() {
+            std::fs::write(&bak, &text)?;
+        }
+        std::fs::write(&file, patched)?;
+        Ok(serde_json::json!({ "switched": true, "reason": null }))
+    })
+    .await
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn caddy_fallback_switches_only_apache_only_configs_and_keeps_the_rest() {
+        let cfg = config::Config::standalone("C:/rustral-studio", false, |_| false);
+        let text = cfg.to_toml();
+        assert!(config::Config::parse(&text).unwrap().web.mode == "apache");
+        let out = caddy_fallback_text(&text).unwrap();
+        let parsed = config::Config::parse(&out).unwrap();
+        assert_eq!(parsed.web.mode, "caddy");
+        assert_eq!((parsed.web.port, parsed.mysql.port, parsed.php.version.as_str()), (cfg.web.port, cfg.mysql.port, cfg.php.version.as_str()), "le reste est conservé");
+        // déjà Caddy : refus explicite, rien à faire
+        assert!(matches!(caddy_fallback_text(&out), Err(AppError::NotStartable(m)) if m.contains("caddy")));
+        // mode adopt : Caddy exige le mode autonome → configuration invalide, refus
+        assert!(caddy_fallback_text("mode = \"adopt\"\n").is_err());
+    }
+}

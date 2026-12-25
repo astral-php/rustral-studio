@@ -47,6 +47,47 @@ pub fn php_from_releases(json: &str, key: &str) -> Result<(String, String), AppE
     Ok((path.to_string(), sha.to_ascii_lowercase()))
 }
 
+/// Apache Lounge : dernier build Win64 d'une variante (`VS18`) d'après la page de téléchargement.
+/// Renvoie (chemin `/download/VS18/binaries/<fichier>`, nom du fichier, version datée `2.4.72-261209`).
+pub fn apache_lounge_latest(page: &str, variant: &str) -> Result<(String, String, String), AppError> {
+    if variant.is_empty() || !variant.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err(err("variante Apache invalide"));
+    }
+    let prefix = format!("/download/{variant}/binaries/httpd-");
+    let suffix = format!("-Win64-{variant}.zip");
+    let mut from = 0;
+    while let Some(i) = page[from..].find(&prefix) {
+        let start = from + i;
+        let end = page[start..].find('"').map(|e| start + e).unwrap_or(page.len());
+        let path = &page[start..end];
+        from = end.min(page.len());
+        let file = &path[path.rfind('/').map_or(0, |s| s + 1)..];
+        let lower = file.to_ascii_lowercase();
+        if !lower.ends_with(&suffix.to_ascii_lowercase()) || !lower.starts_with("httpd-") {
+            continue; // Win32, module, signature…
+        }
+        let version = &file["httpd-".len()..file.len() - suffix.len()];
+        if version.is_empty() || !version.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-') {
+            continue;
+        }
+        return Ok((path.to_string(), file.to_string(), version.to_string()));
+    }
+    Err(err("aucun build Apache Win64 trouvé sur la page de téléchargement"))
+}
+
+/// Somme SHA-256 d'un fichier dans le fichier de sommes d'Apache Lounge (`SHA256-Checksum for: <fichier>:` puis la somme).
+pub fn parse_lounge_checksums(txt: &str, file: &str) -> Option<String> {
+    let mut lines = txt.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|l| !l.is_empty());
+    while let Some(l) = lines.next() {
+        let low = l.to_ascii_lowercase();
+        if low.starts_with("sha256-checksum for:") && low.contains(&file.to_ascii_lowercase()) {
+            let sum = lines.next()?;
+            return is_hex64(sum).then(|| sum.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
 /// Correspondance simple avec jokers `*` (un nom de fichier, pas un chemin).
 pub fn glob_match(pattern: &str, name: &str) -> bool {
     let parts: Vec<&str> = pattern.split('*').collect();
@@ -121,6 +162,15 @@ pub fn resolve(comp: &Component, ver: &Version, get: TextGetter) -> Result<Resol
                 let (url, sha, tag) = github_asset(&get(&format!("https://api.github.com/repos/{repo}/releases/latest"), &headers)?, asset)?;
                 headers.remove("Accept");
                 return Ok(Resolved { url, sha256: sha, resolved: clean_name(&tag)?, headers });
+            }
+            "apache-lounge" => {
+                const LOUNGE: &str = "https://www.apachelounge.com";
+                let url = src.url.as_deref().ok_or_else(|| err("source Apache sans url"))?;
+                let key = src.key.as_deref().ok_or_else(|| err("source Apache sans variante"))?;
+                let (path, file, version) = apache_lounge_latest(&get(url, &headers)?, key)?;
+                let sums = get(&format!("{LOUNGE}{path}.txt"), &headers)?;
+                let sha = parse_lounge_checksums(&sums, &file).ok_or_else(|| err("somme SHA-256 absente du fichier de sommes officiel d'Apache Lounge"))?;
+                return Ok(Resolved { url: format!("{LOUNGE}{path}"), sha256: sha, resolved: clean_name(&version)?, headers });
             }
             other => return Err(err(format!("type de source inconnu : {other}"))),
         }
@@ -606,5 +656,47 @@ mod tests {
         assert!(sha.starts_with("3333"));
         let ext = cat.component("ext-redis").unwrap();
         assert!(!ext.versions.iter().any(|v| v.for_php.as_deref() == Some("8.6.nts")), "à ajouter quand phpredis publiera un build 8.6");
+    }
+
+    // Extrait réel de https://www.apachelounge.com/download/ (2026-12-18)
+    const LOUNGE_PAGE: &str = r#"<font>Apache 2.4.72-261209 Win64</font><br> <pre> <img src="/images/hot.gif" alt="[Apache VS18 Win64 Binary]"> <a href="/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip">httpd-2.4.72-261209-Win64-VS18.zip</a> 09 Dec '26 14.463k <a href="/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip.asc"><b>PGP</b></a> Signature, SHA1-SHA512 <a href="/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip.txt" target="_blank" ><b>Checksums</b></a></pre> <font>Apache 2.4.72-261209 Win32</font><br> <pre> <a href="/download/VS18/binaries/httpd-2.4.72-261209-win32-vs18.zip">httpd-2.4.72-261209-win32-vs18.zip</a> <a href="/download/VS18/binaries/httpd-2.4.72-261209-Win32-VS18.zip.asc"><b>PGP</b></a></pre> <a href="/download/VS17/binaries/httpd-2.4.71-250412-win64-VS17.zip">old</a>"#;
+    const LOUNGE_SUMS: &str = "\u{feff}Checksums created with GPGHash by SmartJuwel\r\n\r\nSHA1-Checksum for: httpd-2.4.72-261209-Win64-VS18.zip:\r\n421A7AB42CCDC03ABCB7C4F483B579D3E19DA1F5\r\n\r\nSHA256-Checksum for: httpd-2.4.72-261209-Win64-VS18.zip:\r\n12940BA85884332B3CBF6C0E3B03DD74819087DF6BC42032B4105B7D847C61A2\r\n\r\nSHA384-Checksum for: httpd-2.4.72-261209-Win64-VS18.zip:\r\n480015D9C9B011C5\r\n";
+
+    #[test]
+    fn apache_lounge_page_gives_the_latest_win64_build_and_its_official_sum() {
+        let (path, file, version) = apache_lounge_latest(LOUNGE_PAGE, "VS18").unwrap();
+        assert_eq!(path, "/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip");
+        assert_eq!((file.as_str(), version.as_str()), ("httpd-2.4.72-261209-Win64-VS18.zip", "2.4.72-261209"), "ni Win32, ni .asc, ni autre variante");
+        assert!(apache_lounge_latest(LOUNGE_PAGE, "VS99").is_err());
+        assert!(apache_lounge_latest("<html>rien</html>", "VS18").is_err());
+        assert!(apache_lounge_latest(LOUNGE_PAGE, "VS18/../x").is_err(), "variante non sûre");
+        assert_eq!(
+            parse_lounge_checksums(LOUNGE_SUMS, "httpd-2.4.72-261209-Win64-VS18.zip").as_deref(),
+            Some("12940ba85884332b3cbf6c0e3b03dd74819087df6bc42032b4105b7d847c61a2"),
+            "SHA-256 (et non SHA-1 ni SHA-384), BOM et fins de ligne Windows tolérés"
+        );
+        assert_eq!(parse_lounge_checksums(LOUNGE_SUMS, "autre.zip"), None);
+        assert_eq!(parse_lounge_checksums("SHA256-Checksum for: httpd-x-Win64-VS18.zip:\nZZZ\n", "httpd-x-Win64-VS18.zip"), None, "somme invalide refusée");
+        // le nom de version produit un nom de dossier sûr
+        assert!(clean_name("2.4.72-261209").is_ok());
+    }
+
+    #[test]
+    fn embedded_catalog_resolves_apache_dynamically_and_stays_valid() {
+        let cat = crate::catalog::Catalog::embedded().unwrap();
+        let apache = cat.component("apache").unwrap();
+        let v = &apache.versions[0];
+        let src = v.source.as_ref().unwrap();
+        assert_eq!((src.kind.as_str(), src.key.as_deref()), ("apache-lounge", Some("VS18")));
+        assert!(v.extract_to.contains("{resolved}") && apache.required);
+        // résolution simulée : page puis fichier de sommes
+        let get: TextGetter = &|url: &str, _h: &BTreeMap<String, String>| -> Result<String, AppError> {
+            if url.ends_with(".zip.txt") { Ok(LOUNGE_SUMS.to_string()) } else { Ok(LOUNGE_PAGE.to_string()) }
+        };
+        let r = resolve(apache, v, get).unwrap();
+        assert_eq!(r.url, "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.72-261209-Win64-VS18.zip");
+        assert_eq!(r.resolved, "2.4.72-261209");
+        assert!(r.sha256.starts_with("12940ba8"));
+        assert!(r.headers.contains_key("Referer"));
     }
 }

@@ -193,7 +193,15 @@ pub fn verify_or_delete(path: &Path, actual: &str, expected: &str) -> Result<(),
     if actual.eq_ignore_ascii_case(expected) {
         return Ok(());
     }
+    // La source a-t-elle renvoyé une page web (fichier retiré, redirection) au lieu du fichier ?
+    let mut head = [0u8; 512];
+    let n = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut head)).unwrap_or(0);
+    let start = String::from_utf8_lossy(&head[..n]).trim_start().to_ascii_lowercase();
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let _ = std::fs::remove_file(path);
+    if start.starts_with("<!doctype html") || start.starts_with("<html") {
+        return Err(io(format!("la source a renvoyé une page web ({size} octets) au lieu du fichier : il n'est plus disponible à cette adresse")));
+    }
     Err(io(format!("somme SHA-256 incorrecte : fichier supprimé (obtenu {actual}, attendu {expected})")))
 }
 
@@ -264,5 +272,20 @@ mod tests {
         assert_eq!(parse_sidecar(&format!("{h}  composer.phar\n")), Some(h.clone()));
         assert_eq!(parse_sidecar(&h.to_uppercase()), Some(h));
         assert_eq!(parse_sidecar("<html>"), None);
+    }
+
+    #[test]
+    fn a_web_page_instead_of_the_file_is_reported_as_such() {
+        let d = std::env::temp_dir().join(format!("rs-html-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.zip");
+        std::fs::write(&f, "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">\n<html><body>introuvable</body></html>").unwrap();
+        let e = verify_or_delete(&f, &"0".repeat(64), &"1".repeat(64)).unwrap_err().to_string();
+        assert!(e.contains("page web") && e.contains("plus disponible") && !f.exists(), "{e}");
+        // autre contenu : message d'origine, fichier supprimé
+        std::fs::write(&f, [0u8, 1, 2, 3]).unwrap();
+        let e = verify_or_delete(&f, &"0".repeat(64), &"1".repeat(64)).unwrap_err().to_string();
+        assert!(e.contains("somme SHA-256 incorrecte") && !f.exists(), "{e}");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

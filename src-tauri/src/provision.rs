@@ -521,6 +521,34 @@ mod tests {
     /// `cargo test standalone_real_download -- --ignored --nocapture`
     #[test]
     #[ignore]
+    fn real_apache_lounge_resolves_the_latest_build_and_verifies_it() {
+        use crate::catalog::Catalog;
+        use crate::components::{install, is_installed, Options, Outcome};
+        use crate::install::Installed;
+        let root = std::env::var("ASTRAL_TEST_ROOT").unwrap_or_else(|_| "C:/rustral-p8-test-apache".into());
+        let cfg = Config::standalone(&root, false, |_| false);
+        let paths = AppPaths::from_config(&cfg);
+        for d in [paths.data.clone(), paths.logs()] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let cat = Catalog::embedded().unwrap();
+        let c = cat.component("apache").unwrap();
+        let v = &c.versions[0];
+        let t = std::time::Instant::now();
+        let out = install(&paths.root, &paths.data, c, v, &Options { allow_local_http: false }, &std::sync::atomic::AtomicBool::new(false), |_, _| {}, None)
+            .unwrap_or_else(|e| panic!("apache : {e}"));
+        let rec = match out {
+            Outcome::Installed(r) => r,
+            Outcome::AlreadyInstalled(p) => panic!("déjà installé : {}", p.display()),
+        };
+        println!("Apache {} installé en {:.0}s depuis {}", rec.version, t.elapsed().as_secs_f32(), rec.source);
+        assert!(rec.version.starts_with("2.4."), "{}", rec.version);
+        assert!(paths.root.join("bin").join("apache").join(format!("httpd-{}-Win64-VS18", rec.version)).join("bin").join("httpd.exe").is_file());
+        assert!(is_installed(&paths, &Installed::default(), c, v));
+    }
+
+    #[test]
+    #[ignore]
     fn real_adminer_install_is_verified_and_idempotent() {
         use crate::catalog::Catalog;
         use crate::components::{install, is_installed, Options, Outcome};
@@ -666,7 +694,7 @@ mod tests {
             std::fs::create_dir_all(d).unwrap();
         }
         let cat = Catalog::embedded().unwrap();
-        for (id, ver) in [("php", "8.3"), ("cacert", "latest"), ("apache", "2.4.71"), ("mkcert", "1.4.4")] {
+        for (id, ver) in [("php", "8.3"), ("cacert", "latest"), ("apache", "latest"), ("mkcert", "1.4.4")] {
             let c = cat.component(id).unwrap();
             let v = c.versions.iter().find(|v| v.version == ver).unwrap();
             install(&paths.root, &paths.data, c, v, &Options { allow_local_http: false }, &std::sync::atomic::AtomicBool::new(false), |_, _| {}, None)

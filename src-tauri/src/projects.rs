@@ -45,6 +45,19 @@ pub fn create_env(dir: &Path) -> Result<(), AppError> {
     std::fs::copy(&example, &env).map(|_| ()).map_err(|e| AppError::Io(e.to_string()))
 }
 
+/// Domaines `<nom>.<tld>` dont le dossier `www/<nom>` n'existe plus (sans doublon, triés).
+pub fn orphans(www: &Path, tld: &str, domains: &[String]) -> Vec<String> {
+    let suffix = format!(".{tld}");
+    let mut out: Vec<String> = domains
+        .iter()
+        .filter(|d| d.strip_suffix(&suffix).map_or(false, |n| valid_name(n) && !www.join(n).is_dir()))
+        .cloned()
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 pub fn project_dir(www: &Path, name: &str) -> Result<PathBuf, AppError> {
     if !safe_component(name) {
         return Err(AppError::Io(format!("nom de projet invalide : {name}")));
@@ -197,6 +210,15 @@ DB_DRIVER=sqlite
         assert!(create_env(&d).is_err(), "un .env existant n'est jamais écrasé");
         assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "PERSO=1
 ");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn orphans_are_tld_domains_without_project_folder() {
+        let d = std::env::temp_dir().join(format!("rs-orph-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("present")).unwrap();
+        let domains: Vec<String> = ["present.test", "disparu.test", "disparu.test", "autre.local", "test", "../x.test"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(orphans(&d, "test", &domains), ["disparu.test"], "autre TLD et noms douteux ignorés, sans doublon");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

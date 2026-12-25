@@ -1,12 +1,13 @@
 {
   "name": "rustral-studio",
-  "version": "0.9.6-dev",
+  "version": "0.9.9-dev",
   "private": true,
   "type": "module",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
-    "check": "node --check src/main.js && node --check src/components.js && node --check src/projects.js && node --check src/pages.js && node --check src/redis.js",
+    "check": "node --check src/ansi.js && node --check src/main.js && node --check src/components.js && node --check src/projects.js && node --check src/pages.js && node --check src/redis.js",
+    "test:js": "node tests/ui/ansi.test.mjs",
     "build": "npm run check && tauri build"
   },
   "devDependencies": {

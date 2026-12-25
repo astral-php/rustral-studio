@@ -1,6 +1,6 @@
 [package]
 name = "rustral-studio"
-version = "0.9.6-dev"
+version = "0.9.9-dev"
 description = "Environnement de dev local pour projets Astral PHP"
 edition = "2021"
 

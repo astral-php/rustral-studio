@@ -268,17 +268,20 @@
       ],
       "versions": [
         {
-          "version": "2.4.71",
-          "url": "https://www.apachelounge.com/download/VS18/binaries/httpd-2.4.71-261112-Win64-VS18.zip",
+          "version": "latest",
+          "source": {
+            "kind": "apache-lounge",
+            "url": "https://www.apachelounge.com/download/",
+            "key": "VS18"
+          },
           "headers": {
             "Referer": "https://www.apachelounge.com/download/"
           },
           "sha256": {
-            "pinned": "44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc"
+            "from": "apache-lounge-checksums"
           },
-          "size": 14518924,
           "strip_prefix": "Apache24/",
-          "extract_to": "bin/apache/httpd-2.4.71-Win64-VS18",
+          "extract_to": "bin/apache/httpd-{resolved}-Win64-VS18",
           "check": [
             "bin/httpd.exe"
           ]

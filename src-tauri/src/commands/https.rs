@@ -112,12 +112,10 @@ pub(crate) async fn enable_https(ctx: State<'_, Arc<Ctx>>, name: String) -> Resu
             &engines::ApplyOpts { validate: true, reload: false, force: vec![domain.clone()] },
         )?;
         let ssl = c.cfg.ssl_port();
-        // Apache : le httpd.conf généré au démarrage ne contient `Listen <port HTTPS>` que si un certificat existait alors.
-        // Caddy ouvre son port HTTPS au rechargement : pas de redémarrage de l'application.
-        let listens = c.cfg.web_mode() != crate::config::WebMode::Apache
-            || std::fs::read_to_string(c.paths.httpd_conf()).map_or(false, |t| t.contains(&format!("Listen 127.0.0.1:{ssl}")));
+        // Apache régénère `httpd.conf` à chaque démarrage du service, Caddy ouvre son port au rechargement :
+        // aucun redémarrage de l'application n'est nécessaire.
         let url = if ssl == 443 { format!("https://{domain}/") } else { format!("https://{domain}:{ssl}/") };
-        Ok(serde_json::json!({ "url": url, "app_restart_needed": !listens, "ca_trusted": mkcert::ca_trusted() }))
+        Ok(serde_json::json!({ "url": url, "ca_trusted": mkcert::ca_trusted() }))
     })
     .await
 }
