@@ -3271,7 +3271,7 @@ dependencies = [
 
 [[package]]
 name = "rustral-studio"
-version = "0.9.9-dev"
+version = "1.0.0-rc.1"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
